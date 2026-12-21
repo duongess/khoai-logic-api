@@ -20,6 +20,7 @@ set -a
 . ./.env
 set +a
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_init.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/002_email_rejection.sql
 uvicorn khoai_logic_api.main:app --host 0.0.0.0 --port "${PORT:-8000}"
 ```
 
@@ -55,6 +56,8 @@ posts the terminal result to the authenticated callback. Set
 intended for a single development instance; a durable worker should replace that
 mechanism before production use. See [docs/SPEC.md](docs/SPEC.md) for contracts
 and failure behavior.
+
+Add `"email":"person@example.com"` to the verification request to receive a terminal notification. Email is optional; set `EMAIL_ENABLED=true` and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, and any required `SMTP_USER` and `SMTP_PASSWORD` to send it. SMTP delivery failures do not change the job result. To reject a queued job, call the runner's authenticated `POST /reject` with its `job_id` and an optional `reason`.
 
 ## Docker
 

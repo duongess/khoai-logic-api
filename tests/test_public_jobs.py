@@ -114,6 +114,15 @@ def test_verify_auto_dispatches_when_approval_disabled(app_and_session, monkeypa
     assert session.dispatches == [JOB_ID]
 
 
+@pytest.mark.parametrize("email", [None, "", "person@example.com"])
+def test_verify_persists_optional_email(app_and_session, email: str | None) -> None:
+    app, session = app_and_session
+    response = send(app, "POST", "/api/v1/verify", {"claim": "A claim", "email": email})
+    assert response.status_code == 202
+    assert session.job.email == email
+    assert "email" not in response.json()["data"]
+
+
 def test_claim_route_is_removed(app_and_session) -> None:
     app, session = app_and_session
     response = send(app, "POST", "/api/v1/internal/jobs/claim", headers={"X-API-Key": "runner-key"})

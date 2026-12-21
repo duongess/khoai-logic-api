@@ -17,6 +17,12 @@ class Settings:
     runner_timeout_seconds: float
     client_api_key: str
     require_runner_approval: bool
+    email_enabled: bool
+    smtp_host: str
+    smtp_port: int
+    smtp_user: str
+    smtp_password: str
+    smtp_from: str
 
 
 def _read_bool(name: str, default: bool) -> bool:
@@ -39,6 +45,12 @@ def get_settings() -> Settings:
 
     port = int(os.getenv("PORT", "8000"))
     timeout = float(os.getenv("RUNNER_TIMEOUT_SECONDS", "3000"))
+    try:
+        smtp_port = int(os.getenv("SMTP_PORT", "587") or "587")
+    except ValueError:
+        smtp_port = 0
+    if not 1 <= smtp_port <= 65535:
+        smtp_port = 0
     if not 1 <= port <= 65535 or timeout <= 0:
         raise ValueError("PORT and RUNNER_TIMEOUT_SECONDS must be positive valid values")
     return Settings(
@@ -50,4 +62,10 @@ def get_settings() -> Settings:
         runner_timeout_seconds=timeout,
         client_api_key=os.getenv("CLIENT_API_KEY", ""),
         require_runner_approval=_read_bool("REQUIRE_RUNNER_APPROVAL", True),
+        email_enabled=_read_bool("EMAIL_ENABLED", False),
+        smtp_host=os.getenv("SMTP_HOST", ""),
+        smtp_port=smtp_port,
+        smtp_user=os.getenv("SMTP_USER", ""),
+        smtp_password=os.getenv("SMTP_PASSWORD", ""),
+        smtp_from=os.getenv("SMTP_FROM", ""),
     )

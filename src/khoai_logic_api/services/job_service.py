@@ -15,6 +15,7 @@ from khoai_logic_api.config import get_settings
 from khoai_logic_api.db.models import VerificationJob
 from khoai_logic_api.db.session import new_session
 from khoai_logic_api.schemas.jobs import RunnerCallback, VerifyRequest
+from khoai_logic_api.services.email_sender import notify_job
 
 logger = logging.getLogger(__name__)
 
@@ -24,6 +25,7 @@ def create_job(session: Session, request: VerifyRequest) -> VerificationJob:
 
     job = VerificationJob(
         claim=request.claim,
+        email=request.email,
         mode=request.mode,
         source_urls=[str(url) for url in request.source_urls],
         is_public=request.is_public,
@@ -80,7 +82,7 @@ def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallba
     job = session.get(VerificationJob, job_id, with_for_update=True)
     if job is None:
         return False
-    if job.status in ("completed", "failed"):
+    if job.status in ("completed", "failed", "rejected"):
         return True
     job.status = callback.status
     job.verdict = callback.verdict
@@ -91,7 +93,24 @@ def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallba
     job.error = callback.error
     job.updated_at = job.completed_at = datetime.now(timezone.utc)
     session.commit()
+    notify_job(job)
     return True
+
+
+def reject_job(session: Session, job_id: UUID, reason: str | None) -> str | None:
+    """Reject a pending job once, preserving any earlier terminal result."""
+
+    job = session.get(VerificationJob, job_id, with_for_update=True)
+    if job is None:
+        return None
+    if job.status in ("completed", "failed", "rejected"):
+        return job.status
+    job.status = "rejected"
+    job.error = reason or "Job rejected"
+    job.updated_at = job.completed_at = datetime.now(timezone.utc)
+    session.commit()
+    notify_job(job)
+    return job.status
 
 
 def _save_dispatch_failure(job_id: UUID, error: str) -> None:

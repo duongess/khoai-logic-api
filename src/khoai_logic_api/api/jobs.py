@@ -35,7 +35,7 @@ def verify(request: VerifyRequest, background_tasks: BackgroundTasks, response: 
 
 @router.get("/jobs", response_model=list[JobListItem])
 def jobs(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0),
-         status: Literal["queued", "running", "completed", "failed"] | None = Query(default=None),
+         status: Literal["queued", "running", "completed", "failed", "rejected"] | None = Query(default=None),
          text: str | None = Query(default=None), session: Session = Depends(get_session)) -> list[VerificationJob]:
     """List saved jobs with optional status and relevance search."""
 

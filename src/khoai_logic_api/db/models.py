@@ -19,6 +19,7 @@ class VerificationJob(Base):
 
     id: Mapped[UUID] = mapped_column(PGUUID(as_uuid=True), primary_key=True, default=uuid4)
     claim: Mapped[str] = mapped_column(Text, nullable=False)
+    email: Mapped[str | None] = mapped_column(String(320))
     mode: Mapped[str] = mapped_column(String(20), nullable=False)
     source_urls: Mapped[list] = mapped_column(JSONB, nullable=False, default=list)
     is_public: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)

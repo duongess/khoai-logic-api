@@ -20,6 +20,7 @@ class VerifyRequest(StrictModel):
     mode: Literal["full", "logic_only"] = "full"
     source_urls: list[HttpUrl] = Field(default_factory=list, max_length=8)
     is_public: bool = False
+    email: str | None = Field(default=None, max_length=320)
 
     @field_validator("claim")
     @classmethod
@@ -112,6 +113,12 @@ class RunnerCallback(StrictModel):
         return self
 
 
+class RejectRequest(StrictModel):
+    """Optional reason supplied by the authenticated runner."""
+
+    reason: str | None = Field(default=None, max_length=2000)
+
+
 class JobResponse(StrictModel):
     """Saved job state returned by create, list, and detail endpoints."""
 
@@ -122,7 +129,7 @@ class JobResponse(StrictModel):
     mode: Literal["full", "logic_only"]
     source_urls: list[str]
     is_public: bool
-    status: Literal["queued", "running", "completed", "failed"]
+    status: Literal["queued", "running", "completed", "failed", "rejected"]
     verdict: Literal["complete", "partial"] | None
     sub_claims: list[RunnerSubClaim] | None
     evidence: dict[str, RunnerEvidence] | None
@@ -146,7 +153,7 @@ class JobListItem(StrictModel):
     updated_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
-    status: Literal["queued", "running", "completed", "failed"]
+    status: Literal["queued", "running", "completed", "failed", "rejected"]
 
 
 class VerifyResponse(JobResponse):

@@ -9,8 +9,8 @@ from sqlalchemy.orm import Session
 
 from khoai_logic_api.api.auth import require_runner_auth
 from khoai_logic_api.db.session import get_session
-from khoai_logic_api.schemas.jobs import RunnerCallback
-from khoai_logic_api.services.job_service import apply_runner_callback
+from khoai_logic_api.schemas.jobs import RejectRequest, RunnerCallback
+from khoai_logic_api.services.job_service import apply_runner_callback, reject_job
 
 logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/v1/internal", dependencies=[Depends(require_runner_auth)])
@@ -31,3 +31,19 @@ def job_callback(job_id: UUID, callback: RunnerCallback, session: Session = Depe
         session.rollback()
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
     return {"status": "ok"}
+
+
+@router.post("/jobs/{job_id}/reject")
+def job_reject(job_id: UUID, request: RejectRequest, session: Session = Depends(get_session)) -> dict[str, str]:
+    """Reject a queued or running job using the runner's shared key."""
+
+    try:
+        status = reject_job(session, job_id, request.reason)
+    except SQLAlchemyError as exc:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    if status is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    if status != "rejected":
+        raise HTTPException(status_code=409, detail="Job already has a terminal result")
+    return {"status": "rejected"}

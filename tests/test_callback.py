@@ -3,6 +3,7 @@
 import asyncio
 from datetime import datetime, timezone
 from types import SimpleNamespace
+from unittest.mock import patch
 from uuid import UUID
 
 import httpx
@@ -49,7 +50,8 @@ def payload() -> dict:
             "evidence": {"C1": evidence}, "lean_files": [lean_file], "result": result, "error": None}
 
 
-def send(session: MemorySession, body: dict, key: str | None = KEY) -> httpx.Response:
+def send(session: MemorySession, body: dict, key: str | None = KEY,
+         endpoint: str = "callback") -> httpx.Response:
     """Call the real FastAPI route with one injected database session."""
 
     app = create_app()
@@ -58,7 +60,7 @@ def send(session: MemorySession, body: dict, key: str | None = KEY) -> httpx.Res
     async def request() -> httpx.Response:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
             headers = {"X-API-Key": key} if key is not None else {}
-            return await client.post(f"/api/v1/internal/jobs/{JOB_ID}/callback", json=body, headers=headers)
+            return await client.post(f"/api/v1/internal/jobs/{JOB_ID}/{endpoint}", json=body, headers=headers)
 
     return asyncio.run(request())
 
@@ -143,3 +145,41 @@ def test_queued_job_accepts_manual_runner_callback() -> None:
     assert send(session, payload()).status_code == 200
     assert job.status == "completed"
     assert job.completed_at is not None
+
+
+def test_callback_notifies_once_after_commit() -> None:
+    job = SimpleNamespace(id=JOB_ID, email="person@example.com", status="queued",
+                          completed_at=None, updated_at=None)
+    session = MemorySession(job)
+    with patch("khoai_logic_api.services.job_service.notify_job") as notify:
+        assert send(session, payload()).status_code == 200
+        assert send(session, payload()).status_code == 200
+    assert session.commits == 1
+    notify.assert_called_once_with(job)
+
+
+def test_reject_requires_key_and_saves_reason_once() -> None:
+    job = SimpleNamespace(id=JOB_ID, email="person@example.com", status="queued",
+                          completed_at=None, updated_at=None)
+    session = MemorySession(job)
+    assert send(session, {"reason": "Not approved"}, key="wrong", endpoint="reject").status_code == 401
+    with patch("khoai_logic_api.services.job_service.notify_job") as notify:
+        response = send(session, {"reason": "Not approved"}, endpoint="reject")
+        assert send(session, {}, endpoint="reject").status_code == 200
+    assert response.json() == {"code": 200, "status": "success",
+                               "messages": "Request completed successfully.", "data": {"status": "rejected"}}
+    assert session.commits == 1
+    assert job.status == "rejected" and job.error == "Not approved"
+    assert job.completed_at == job.updated_at
+    notify.assert_called_once_with(job)
+    assert send(session, payload()).status_code == 200
+    assert job.status == "rejected" and session.commits == 1
+
+
+def test_reject_preserves_completed_job() -> None:
+    job = SimpleNamespace(status="completed", error=None)
+    session = MemorySession(job)
+    response = send(session, {"reason": "Too late"}, endpoint="reject")
+    assert response.status_code == 409
+    assert response.json()["data"] is None
+    assert job.status == "completed" and session.commits == 0
