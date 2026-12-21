@@ -25,6 +25,8 @@ uvicorn khoai_logic_api.main:app --host 0.0.0.0 --port "${PORT:-8000}"
 
 Check `GET http://localhost:8000/api/v1/health` or open `/docs`. Health is a liveness endpoint and does not check PostgreSQL or the runner. Client job endpoints are currently open and return `503` when PostgreSQL is not configured or available. `CLIENT_API_KEY` is not enforced. Set the same nonempty `RUNNER_API_KEY` in both services so the runner can authenticate result callbacks.
 
+API responses use `{"code":200,"status":"success","messages":"Request completed successfully.","data":...}`. Successful job payloads are in `data`; errors have `data: null`.
+
 ```sh
 curl -X POST http://localhost:8000/api/v1/verify \
   -H 'Content-Type: application/json' \

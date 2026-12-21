@@ -80,7 +80,8 @@ def test_valid_key_updates_job() -> None:
     session = MemorySession(job)
     response = send(session, payload())
     assert response.status_code == 200
-    assert response.json() == {"status": "ok"}
+    assert response.json() == {"code": 200, "status": "success",
+                               "messages": "Request completed successfully.", "data": {"status": "ok"}}
     assert session.commits == 1
     assert job.status == "completed" and job.verdict == "complete"
     assert job.result["sub_claims"][0]["id"] == "C1"
@@ -92,7 +93,9 @@ def test_valid_key_updates_job() -> None:
 @pytest.mark.parametrize("key", [None, "wrong-key"])
 def test_invalid_key_is_rejected(key: str | None, caplog) -> None:
     session = MemorySession(SimpleNamespace(status="running"))
-    assert send(session, payload(), key).status_code == 401
+    response = send(session, payload(), key)
+    assert response.status_code == 401
+    assert response.json() == {"code": 401, "status": "error", "messages": "Unauthorized", "data": None}
     assert session.commits == 0
     assert "internal authorization failed" in caplog.text
     assert KEY not in caplog.text
@@ -119,7 +122,10 @@ def test_mismatched_result_id_returns_422() -> None:
     body = payload()
     body["result"]["job_id"] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
     session = MemorySession(SimpleNamespace(status="running"))
-    assert send(session, body).status_code == 422
+    response = send(session, body)
+    assert response.status_code == 422
+    assert response.json() == {"code": 422, "status": "error",
+                               "messages": "Result job ID does not match path", "data": None}
     assert session.commits == 0
 
 

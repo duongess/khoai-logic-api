@@ -95,7 +95,9 @@ def test_verify_is_open(app_and_session, monkeypatch: pytest.MonkeyPatch,
         get_settings.cache_clear()
     response = send(app, "POST", "/api/v1/verify", {"claim": "A claim", "mode": "logic_only"})
     assert response.status_code == 202
-    assert response.json()["job_id"] == str(JOB_ID)
+    assert response.json()["data"]["job_id"] == str(JOB_ID)
+    assert response.json()["code"] == 202
+    assert response.json()["status"] == "success"
     assert response.headers["Location"] == f"/api/v1/jobs/{JOB_ID}"
     assert session.commits == 1
     assert session.job.status == "queued"
@@ -116,6 +118,7 @@ def test_claim_route_is_removed(app_and_session) -> None:
     app, session = app_and_session
     response = send(app, "POST", "/api/v1/internal/jobs/claim", headers={"X-API-Key": "runner-key"})
     assert response.status_code == 404
+    assert response.json() == {"code": 404, "status": "error", "messages": "Not Found", "data": None}
     assert session.job.status == "queued"
     assert session.dispatches == []
 
@@ -146,14 +149,27 @@ def test_job_list_is_open(app_and_session) -> None:
     app, _session = app_and_session
     response = send(app, "GET", "/api/v1/jobs")
     assert response.status_code == 200
-    assert response.json()[0]["id"] == str(JOB_ID)
+    assert response.json()["data"][0]["id"] == str(JOB_ID)
 
 
 def test_job_detail_is_open(app_and_session) -> None:
     app, _session = app_and_session
     response = send(app, "GET", f"/api/v1/jobs/{JOB_ID}")
     assert response.status_code == 200
-    assert response.json()["id"] == str(JOB_ID)
+    assert response.json()["data"]["id"] == str(JOB_ID)
+
+
+def test_invalid_job_request_uses_error_envelope(app_and_session) -> None:
+    app, _session = app_and_session
+    response = send(app, "POST", "/api/v1/verify", {"claim": ""})
+    assert response.status_code == 422
+    assert response.json() == {"code": 422, "status": "error",
+                               "messages": "Invalid request.", "data": None}
+    schema = app.openapi()["paths"]["/api/v1/verify"]["post"]["responses"]
+    assert schema["202"]["content"]["application/json"]["schema"]["properties"]["data"] == {
+        "$ref": "#/components/schemas/VerifyResponse"}
+    assert schema["422"]["content"]["application/json"]["schema"]["properties"]["data"] == {
+        "type": "null"}
 
 
 def test_runner_dispatch_still_sends_shared_key() -> None:
