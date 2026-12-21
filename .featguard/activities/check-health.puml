@@ -1,0 +1,7 @@
+@startuml
+title Check health
+start
+:Receive GET /api/v1/health;
+:Return 200 with status ok;
+stop
+@enduml

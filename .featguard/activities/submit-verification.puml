@@ -1,0 +1,33 @@
+@startuml
+title Submit verification
+start
+:Receive POST /api/v1/verify;
+if (Client authentication configured and invalid?) then (yes)
+  :Return 401;
+  stop
+endif
+if (Request JSON invalid?) then (yes)
+  :Return 422;
+  stop
+endif
+:Insert queued job in PostgreSQL;
+if (Database unavailable?) then (yes)
+  :Return 503;
+  stop
+endif
+:Return 202 with job ID and Location;
+:Background task sets status running;
+:POST runner /verify with timeout;
+if (Valid result with matching job ID?) then (yes)
+  :Store validated result, sub-claims, evidence, and Lean files;
+  if (Runner returned HTTP 503?) then (yes)
+    :Set status failed and safe error;
+  else (no)
+    :Set status completed;
+  endif
+else (no)
+  :Set status failed and safe error;
+endif
+:Set completed_at timestamp;
+stop
+@enduml

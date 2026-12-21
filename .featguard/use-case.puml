@@ -1,0 +1,29 @@
+@startuml
+left to right direction
+title Khoai Logic API use cases
+actor Client
+actor "Khoai Logic Runner" as Runner
+database "Supabase PostgreSQL" as Database
+rectangle "Khoai Logic API" {
+  usecase "Check health" as Health
+  usecase "Submit verification" as Submit
+  usecase "List job history" as List
+  usecase "Get job detail" as Detail
+  usecase "Authenticate client when configured" as Auth
+  usecase "Persist job state and result" as Persist
+  usecase "Request runner verification" as VerifyRunner
+}
+Client --> Health
+Client --> Submit
+Client --> List
+Client --> Detail
+Submit ..> Auth : <<include>>
+List ..> Auth : <<include>>
+Detail ..> Auth : <<include>>
+Submit ..> Persist : <<include>>
+Submit ..> VerifyRunner : <<include>>
+List ..> Persist : <<include>>
+Detail ..> Persist : <<include>>
+VerifyRunner --> Runner
+Persist --> Database
+@enduml

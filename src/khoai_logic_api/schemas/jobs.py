@@ -1,0 +1,105 @@
+"""Strict request, response, and runner result schemas."""
+
+from datetime import datetime
+from typing import Literal
+from uuid import UUID
+
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+
+
+class StrictModel(BaseModel):
+    """Reject unexpected JSON fields at the API boundary."""
+
+    model_config = ConfigDict(extra="forbid")
+
+
+class VerifyRequest(StrictModel):
+    """Client input mapped to the runner's JobInput contract."""
+
+    claim: str = Field(min_length=1, max_length=10000)
+    mode: Literal["full", "logic_only"] = "full"
+    source_urls: list[HttpUrl] = Field(default_factory=list, max_length=8)
+    is_public: bool = False
+
+    @field_validator("claim")
+    @classmethod
+    def nonblank_claim(cls, value: str) -> str:
+        """Trim whitespace and reject empty claims."""
+
+        value = value.strip()
+        if not value:
+            raise ValueError("claim must not be blank")
+        return value
+
+
+class RunnerEvidenceQueries(StrictModel):
+    supporting: str
+    counter: str
+    base_rate: str
+
+
+class RunnerEvidenceCandidate(StrictModel):
+    title: str
+    url: str
+    snippet: str
+    verified: bool
+    source: Literal["google_search_grounding", "supplied_text"]
+
+
+class RunnerEvidence(StrictModel):
+    status: Literal["disabled", "ok", "no_results", "error_429", "timeout", "error", "skipped"]
+    queries: RunnerEvidenceQueries
+    candidates: list[RunnerEvidenceCandidate]
+    error: str | None = None
+
+
+class RunnerSubClaim(StrictModel):
+    id: str
+    text: str
+    lean_verdict: Literal["PROVED", "REFUTED", "GAP"]
+    axioms_used: list[str]
+    evidence: RunnerEvidence
+    explanation: str
+
+
+class RunnerLeanFile(StrictModel):
+    path: str
+    sha256: str
+    content: str
+
+
+class RunnerResult(StrictModel):
+    """Validate the runner demo API's VerificationOutput JSON."""
+
+    job_id: UUID
+    status: Literal["complete", "partial"]
+    reason: str | None = None
+    sub_claims: list[RunnerSubClaim]
+    lean_files: list[RunnerLeanFile]
+    lean_report: str
+    summary: str
+    overall_note: str
+    verified_at: datetime
+
+
+class JobResponse(StrictModel):
+    """Saved job state returned by create, list, and detail endpoints."""
+
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    id: UUID
+    claim: str
+    mode: Literal["full", "logic_only"]
+    source_urls: list[str]
+    is_public: bool
+    status: Literal["queued", "running", "completed", "failed"]
+    verdict: Literal["complete", "partial"] | None
+    sub_claims: list[RunnerSubClaim] | None
+    evidence: dict[str, RunnerEvidence] | None
+    lean_files: list[RunnerLeanFile] | None
+    result: RunnerResult | None
+    error: str | None
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None

@@ -1,0 +1,22 @@
+@startuml
+title Get job detail
+start
+:Receive GET /api/v1/jobs/{job_id};
+if (Client authentication configured and invalid?) then (yes)
+  :Return 401;
+  stop
+endif
+if (Job ID invalid?) then (yes)
+  :Return 422;
+  stop
+endif
+:Read job from PostgreSQL;
+if (Database unavailable?) then (yes)
+  :Return 503;
+elseif (Job absent?) then (yes)
+  :Return 404;
+else (no)
+  :Return 200 with validated job;
+endif
+stop
+@enduml

@@ -1,0 +1,52 @@
+"""Create and inspect persisted verification jobs."""
+
+from uuid import UUID
+
+from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from khoai_logic_api.api.auth import require_client_auth
+from khoai_logic_api.db.models import VerificationJob
+from khoai_logic_api.db.session import get_session
+from khoai_logic_api.schemas.jobs import JobResponse, VerifyRequest
+from khoai_logic_api.services.job_service import create_job, dispatch_job, list_jobs
+
+router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_client_auth)])
+
+
+@router.post("/verify", response_model=JobResponse, status_code=202)
+def verify(request: VerifyRequest, background_tasks: BackgroundTasks, response: Response, session: Session = Depends(get_session)) -> VerificationJob:
+    """Persist a queued job and schedule its runner request."""
+
+    try:
+        job = create_job(session, request)
+    except SQLAlchemyError as exc:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    response.headers["Location"] = f"/api/v1/jobs/{job.id}"
+    background_tasks.add_task(dispatch_job, job.id)
+    return job
+
+
+@router.get("/jobs", response_model=list[JobResponse])
+def jobs(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), session: Session = Depends(get_session)) -> list[VerificationJob]:
+    """List saved jobs with bounded pagination."""
+
+    try:
+        return list_jobs(session, limit, offset)
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+
+
+@router.get("/jobs/{job_id}", response_model=JobResponse)
+def job_detail(job_id: UUID, session: Session = Depends(get_session)) -> VerificationJob:
+    """Return one saved job or a stable 404."""
+
+    try:
+        job = session.get(VerificationJob, job_id)
+    except SQLAlchemyError as exc:
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    if job is None:
+        raise HTTPException(status_code=404, detail="Job not found")
+    return job

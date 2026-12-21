@@ -1,0 +1,73 @@
+@startuml
+title Khoai Logic API structures
+package "Configuration" {
+  class Settings <<dataclass>> {
+    app_env: str
+    port: int
+    database_url: str
+    runner_base_url: str
+    runner_api_key: str
+    runner_timeout_seconds: float
+    client_api_key: str
+  }
+}
+package "Contracts" {
+  class VerifyRequest <<Pydantic>> {
+    claim: str
+    mode: str
+    source_urls: list
+    is_public: bool
+  }
+  class RunnerResult <<Pydantic>> {
+    job_id: UUID
+    status: str
+    sub_claims: list
+    lean_files: list
+    verified_at: datetime
+  }
+  class JobResponse <<Pydantic>> {
+    id: UUID
+    status: str
+    verdict: str
+    result: RunnerResult
+  }
+}
+package "Persistence" {
+  class VerificationJob <<SQLAlchemy>> {
+    id: UUID
+    claim: str
+    mode: str
+    status: str
+    verdict: str
+    result: JSONB
+    created_at: datetime
+    updated_at: datetime
+  }
+}
+package "Coordination" {
+  class RunnerClient {
+    verify(job_id, request): RunnerReply
+  }
+  class RunnerReply <<dataclass>> {
+    status_code: int
+    result: RunnerResult
+  }
+  class "job_service module" as JobService <<module>> {
+    create_job(session, request)
+    list_jobs(session, limit, offset)
+    dispatch_job(job_id)
+  }
+  class "jobs router" as JobsRouter <<module>>
+  class "health router" as HealthRouter <<module>>
+}
+Settings <-- RunnerClient
+VerifyRequest <-- RunnerClient
+RunnerClient --> RunnerReply
+RunnerReply --> RunnerResult
+JobService --> RunnerClient
+JobService --> VerificationJob
+JobsRouter --> JobService
+JobsRouter --> JobResponse
+HealthRouter --> Settings
+VerificationJob --> JobResponse
+@enduml
