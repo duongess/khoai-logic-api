@@ -78,7 +78,8 @@ def runner_key(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 def test_valid_key_updates_job() -> None:
-    job = SimpleNamespace(status="running", completed_at=None, updated_at=None)
+    started = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    job = SimpleNamespace(status="running", started_at=started, completed_at=None, updated_at=None)
     session = MemorySession(job)
     response = send(session, payload())
     assert response.status_code == 200
@@ -89,6 +90,7 @@ def test_valid_key_updates_job() -> None:
     assert job.result["sub_claims"][0]["id"] == "C1"
     assert job.evidence["C1"]["status"] == "skipped"
     assert job.completed_at == job.updated_at
+    assert job.started_at == started
     assert job.completed_at <= datetime.now(timezone.utc)
 
 
@@ -145,6 +147,39 @@ def test_queued_job_accepts_manual_runner_callback() -> None:
     assert send(session, payload()).status_code == 200
     assert job.status == "completed"
     assert job.completed_at is not None
+    assert job.started_at == job.completed_at
+
+
+def test_start_records_manual_runner_time_once() -> None:
+    job = SimpleNamespace(status="queued", started_at=None, completed_at=None, updated_at=None)
+    session = MemorySession(job)
+    response = send(session, {}, endpoint="start")
+    assert response.json() == {"code": 200, "status": "success",
+                               "messages": "Request completed successfully.", "data": {"status": "running"}}
+    started = job.started_at
+    assert started is not None and job.updated_at == started
+    assert job.status == "running" and session.commits == 1
+    assert send(session, {}, endpoint="start").status_code == 200
+    assert job.started_at == started and session.commits == 1
+    assert send(session, payload()).status_code == 200
+    assert job.started_at == started and job.completed_at >= started
+
+
+def test_start_requires_key_and_preserves_terminal_job() -> None:
+    job = SimpleNamespace(status="completed", started_at=None, updated_at=None)
+    session = MemorySession(job)
+    assert send(session, {}, key="wrong", endpoint="start").status_code == 401
+    assert send(session, {}, endpoint="start").status_code == 409
+    assert send(MemorySession(None), {}, endpoint="start").status_code == 404
+    assert job.started_at is None and session.commits == 0
+
+
+def test_start_keeps_automatic_dispatch_time() -> None:
+    started = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    job = SimpleNamespace(status="running", started_at=started, updated_at=started)
+    session = MemorySession(job)
+    assert send(session, {}, endpoint="start").status_code == 200
+    assert job.started_at == started and session.commits == 0
 
 
 def test_callback_notifies_once_after_commit() -> None:

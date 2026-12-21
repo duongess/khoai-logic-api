@@ -48,7 +48,7 @@ curl -X POST http://localhost:5000/verify \
   -d '{"job_id":"<job_id>","claim_text":"True","source_urls":[],"mode":"logic_only","is_public":false}'
 ```
 
-The request body must use the saved job ID and the same claim fields. The runner
+The request body must use the saved job ID and the same claim fields. The runner first sends an authenticated start notification, which records `started_at`, then
 posts the terminal result to the authenticated callback. Set
 `REQUIRE_RUNNER_APPROVAL=false` for automatic dispatch after submission. Poll
 `/api/v1/jobs/{job_id}` for the saved result, or list recent jobs at

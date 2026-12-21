@@ -91,10 +91,32 @@ def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallba
     job.lean_files = [item.model_dump(mode="json") for item in callback.lean_files] if callback.lean_files is not None else None
     job.result = callback.result.model_dump(mode="json") if callback.result is not None else None
     job.error = callback.error
-    job.updated_at = job.completed_at = datetime.now(timezone.utc)
+    now = datetime.now(timezone.utc)
+    # A callback may be the first signal from a manually started runner.
+    if getattr(job, "started_at", None) is None:
+        job.started_at = now
+    job.updated_at = job.completed_at = now
     session.commit()
     notify_job(job)
     return True
+
+
+def start_job(session: Session, job_id: UUID) -> str | None:
+    """Record the first runner start without replacing an earlier timestamp."""
+
+    job = session.get(VerificationJob, job_id, with_for_update=True)
+    if job is None:
+        return None
+    if job.status in ("completed", "failed", "rejected"):
+        return job.status
+    if job.status == "queued" or job.started_at is None:
+        now = datetime.now(timezone.utc)
+        if job.started_at is None:
+            job.started_at = now
+        job.status = "running"
+        job.updated_at = now
+        session.commit()
+    return job.status
 
 
 def reject_job(session: Session, job_id: UUID, reason: str | None) -> str | None:
