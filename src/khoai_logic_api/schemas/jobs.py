@@ -135,6 +135,20 @@ class JobResponse(StrictModel):
     completed_at: datetime | None
 
 
+class JobListItem(StrictModel):
+    """Compact job state returned only by the list endpoint."""
+
+    model_config = ConfigDict(extra="forbid", from_attributes=True)
+
+    id: UUID
+    text: str = Field(validation_alias="claim")
+    created_at: datetime
+    updated_at: datetime
+    started_at: datetime | None
+    completed_at: datetime | None
+    status: Literal["queued", "running", "completed", "failed"]
+
+
 class VerifyResponse(JobResponse):
     """Expose the saved job ID for a direct runner request."""
 

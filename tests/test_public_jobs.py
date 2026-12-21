@@ -2,7 +2,7 @@
 
 import asyncio
 from contextlib import nullcontext
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import UUID
@@ -149,7 +149,66 @@ def test_job_list_is_open(app_and_session) -> None:
     app, _session = app_and_session
     response = send(app, "GET", "/api/v1/jobs")
     assert response.status_code == 200
-    assert response.json()["data"][0]["id"] == str(JOB_ID)
+    assert {key: value for key, value in response.json().items() if key != "data"} == {
+        "code": 200, "status": "success", "messages": "Request completed successfully."}
+    assert response.json()["data"] == [{
+        "id": str(JOB_ID), "text": "A claim", "created_at": NOW.isoformat().replace("+00:00", "Z"),
+        "updated_at": NOW.isoformat().replace("+00:00", "Z"), "started_at": None, "completed_at": None,
+        "status": "queued"}]
+
+
+def test_job_list_forwards_filters_and_pagination(app_and_session, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, session = app_and_session
+    received = []
+
+    def capture(_session, limit, offset, status, text):
+        received.append((limit, offset, status, text))
+        return [session.job]
+
+    monkeypatch.setattr(jobs, "list_jobs", capture)
+    response = send(app, "GET", "/api/v1/jobs?limit=1&offset=2&status=queued&text=claim")
+    assert response.status_code == 200
+    assert received == [(1, 2, "queued", "claim")]
+    parameters = app.openapi()["paths"]["/api/v1/jobs"]["get"]["parameters"]
+    assert {item["name"] for item in parameters} == {"limit", "offset", "status", "text"}
+
+
+def test_job_list_text_relevance_and_pagination() -> None:
+    def make_job(number: int, claim: str, created_at: datetime) -> VerificationJob:
+        return VerificationJob(id=UUID(int=number), claim=claim, status="queued",
+                               created_at=created_at, updated_at=created_at)
+
+    phrase = make_job(1, "Hà Nội is the capital", NOW)
+    newer_phrase = make_job(2, "Travel to Ha Noi", NOW + timedelta(hours=1))
+    tokens = make_job(3, "Hà and Nội are words", NOW + timedelta(hours=2))
+    unmatched = make_job(4, "Other claim", NOW + timedelta(hours=3))
+    da_nang = make_job(5, "Đà Nẵng is a city", NOW + timedelta(hours=4))
+
+    class SearchSession:
+        def scalars(self, _statement):
+            return [unmatched, tokens, phrase, newer_phrase, da_nang]
+
+    session = SearchSession()
+    assert job_service.list_jobs(session, 10, 0, text="ha noi") == [newer_phrase, phrase, tokens]
+    assert job_service.list_jobs(session, 1, 1, text="HÀ NỘI") == [phrase]
+    assert job_service.list_jobs(session, 10, 0, text="other") == [unmatched]
+    assert job_service.list_jobs(session, 10, 0, text="da nang") == [da_nang]
+    assert job_service.list_jobs(session, 10, 0, text="not present") == []
+
+
+def test_job_list_status_filters_database_query() -> None:
+    session = MemorySession()
+    statements = []
+
+    def capture(statement):
+        statements.append(statement)
+        return [session.job]
+
+    session.scalars = capture
+    assert job_service.list_jobs(session, 20, 0, status="queued") == [session.job]
+    assert "verification_jobs.status = :status_1" in str(statements[0])
+    assert job_service.list_jobs(session, 20, 0, status="queued", text="claim") == [session.job]
+    assert "verification_jobs.status = :status_1" in str(statements[1])
 
 
 def test_job_detail_is_open(app_and_session) -> None:
@@ -157,6 +216,7 @@ def test_job_detail_is_open(app_and_session) -> None:
     response = send(app, "GET", f"/api/v1/jobs/{JOB_ID}")
     assert response.status_code == 200
     assert response.json()["data"]["id"] == str(JOB_ID)
+    assert response.json()["data"]["claim"] == "A claim"
 
 
 def test_invalid_job_request_uses_error_envelope(app_and_session) -> None:

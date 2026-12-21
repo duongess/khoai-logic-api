@@ -1,5 +1,6 @@
 """Create and inspect persisted verification jobs."""
 
+from typing import Literal
 from uuid import UUID
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, Response
@@ -9,7 +10,7 @@ from sqlalchemy.orm import Session
 from khoai_logic_api.config import get_settings
 from khoai_logic_api.db.models import VerificationJob
 from khoai_logic_api.db.session import get_session
-from khoai_logic_api.schemas.jobs import JobResponse, VerifyRequest, VerifyResponse
+from khoai_logic_api.schemas.jobs import JobListItem, JobResponse, VerifyRequest, VerifyResponse
 from khoai_logic_api.services.job_service import create_job, dispatch_job, list_jobs
 
 # Client job routes are open; internal callbacks use a separate authenticated router.
@@ -32,12 +33,14 @@ def verify(request: VerifyRequest, background_tasks: BackgroundTasks, response: 
     return job
 
 
-@router.get("/jobs", response_model=list[JobResponse])
-def jobs(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0), session: Session = Depends(get_session)) -> list[VerificationJob]:
-    """List saved jobs with bounded pagination."""
+@router.get("/jobs", response_model=list[JobListItem])
+def jobs(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(default=0, ge=0),
+         status: Literal["queued", "running", "completed", "failed"] | None = Query(default=None),
+         text: str | None = Query(default=None), session: Session = Depends(get_session)) -> list[VerificationJob]:
+    """List saved jobs with optional status and relevance search."""
 
     try:
-        return list_jobs(session, limit, offset)
+        return list_jobs(session, limit, offset, status, text)
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
 

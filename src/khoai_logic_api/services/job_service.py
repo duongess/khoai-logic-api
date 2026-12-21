@@ -1,12 +1,14 @@
 """Persist jobs and coordinate one background runner request."""
 
 import logging
+import re
+import unicodedata
 from datetime import datetime, timezone
 from uuid import UUID
 
 from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, load_only
 
 from khoai_logic_api.clients.runner_client import RunnerClient, RunnerServiceError
 from khoai_logic_api.config import get_settings
@@ -33,11 +35,43 @@ def create_job(session: Session, request: VerifyRequest) -> VerificationJob:
     return job
 
 
-def list_jobs(session: Session, limit: int, offset: int) -> list[VerificationJob]:
-    """Return recent jobs in stable newest-first order."""
+def _normalize_search_text(value: str) -> str:
+    """Fold case and Vietnamese accents for claim search."""
 
-    statement = select(VerificationJob).order_by(VerificationJob.created_at.desc(), VerificationJob.id.desc()).limit(limit).offset(offset)
-    return list(session.scalars(statement))
+    decomposed = unicodedata.normalize("NFKD", value.lower().replace("đ", "d"))
+    return "".join(char for char in decomposed if not unicodedata.combining(char))
+
+
+def list_jobs(session: Session, limit: int, offset: int, status: str | None = None,
+              text: str | None = None) -> list[VerificationJob]:
+    """Return filtered jobs with relevance or newest-first ordering."""
+
+    statement = select(VerificationJob).options(load_only(
+        VerificationJob.id, VerificationJob.claim, VerificationJob.status,
+        VerificationJob.created_at, VerificationJob.updated_at,
+        VerificationJob.started_at, VerificationJob.completed_at,
+    ))
+    if status is not None:
+        statement = statement.where(VerificationJob.status == status)
+    if text is None:
+        statement = statement.order_by(VerificationJob.created_at.desc(), VerificationJob.id.desc()).limit(limit).offset(offset)
+        return list(session.scalars(statement))
+
+    query = _normalize_search_text(text).strip()
+    query_tokens = set(re.findall(r"\w+", query))
+    if not query_tokens:
+        return []
+
+    # Accent folding happens in Python, so score every status-matching row before pagination.
+    scored = []
+    for job in session.scalars(statement):
+        claim = _normalize_search_text(job.claim)
+        overlap = len(query_tokens & set(re.findall(r"\w+", claim)))
+        score = overlap + (len(query_tokens) + 1 if query in claim else 0)
+        if score:
+            scored.append((score, job))
+    scored.sort(key=lambda pair: (pair[0], pair[1].created_at, pair[1].id), reverse=True)
+    return [job for _, job in scored[offset:offset + limit]]
 
 
 def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallback) -> bool:

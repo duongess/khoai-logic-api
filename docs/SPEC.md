@@ -57,7 +57,7 @@ Accepts JSON:
 
 ### `GET /api/v1/jobs`
 
-Returns `200` with a JSON array of `JobResponse` objects in `data`, newest first. `limit` defaults to 20 and accepts 1 through 100. `offset` defaults to 0 and must be nonnegative. This is a simple offset-based history view, with no per-user ownership filtering in the scaffold.
+Returns `200` with a JSON array of compact job objects in `data`. Each object has only `id`, `text` (the saved `claim`), `created_at`, `updated_at`, `started_at`, `completed_at`, and `status`. `limit` defaults to 20 and accepts 1 through 100. `offset` defaults to 0 and must be nonnegative. Optional `status` matches one of `queued`, `running`, `completed`, or `failed`. Optional `text` searches claim text after lowercasing and removing Vietnamese accents (including mapping `đ` to `d`); normalized phrase matches rank above token overlap, and zero-score jobs are excluded. Without `text`, jobs are newest first. With `text`, jobs are ordered by relevance descending, then creation time descending. Filtering and sorting happen before pagination. There is no per-user ownership filtering in the scaffold.
 
 ### `GET /api/v1/jobs/{job_id}`
 
