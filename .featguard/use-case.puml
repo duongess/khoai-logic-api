@@ -9,21 +9,22 @@ rectangle "Khoai Logic API" {
   usecase "Submit verification" as Submit
   usecase "List job history" as List
   usecase "Get job detail" as Detail
-  usecase "Authenticate client when configured" as Auth
   usecase "Persist job state and result" as Persist
   usecase "Request runner verification" as VerifyRunner
+  usecase "Accept terminal runner callback" as Callback
+  usecase "Authenticate runner callback" as RunnerAuth
 }
 Client --> Health
 Client --> Submit
 Client --> List
 Client --> Detail
-Submit ..> Auth : <<include>>
-List ..> Auth : <<include>>
-Detail ..> Auth : <<include>>
 Submit ..> Persist : <<include>>
 Submit ..> VerifyRunner : <<include>>
 List ..> Persist : <<include>>
 Detail ..> Persist : <<include>>
 VerifyRunner --> Runner
+Runner --> Callback
+Callback ..> RunnerAuth : <<include>>
+Callback ..> Persist : <<include>>
 Persist --> Database
 @enduml

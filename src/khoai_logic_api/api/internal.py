@@ -1,0 +1,33 @@
+"""Authenticated runner callback for terminal verification jobs."""
+
+import logging
+from uuid import UUID
+
+from fastapi import APIRouter, Depends, HTTPException
+from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.orm import Session
+
+from khoai_logic_api.api.auth import require_runner_auth
+from khoai_logic_api.db.session import get_session
+from khoai_logic_api.schemas.jobs import RunnerCallback
+from khoai_logic_api.services.job_service import apply_runner_callback
+
+logger = logging.getLogger(__name__)
+router = APIRouter(prefix="/api/v1/internal", dependencies=[Depends(require_runner_auth)])
+
+
+@router.post("/jobs/{job_id}/callback")
+def job_callback(job_id: UUID, callback: RunnerCallback, session: Session = Depends(get_session)) -> dict[str, str]:
+    """Store a validated result once and acknowledge safe retries."""
+
+    if callback.result is not None and callback.result.job_id != job_id:
+        logger.warning("Runner callback job ID mismatch for job %s", job_id)
+        raise HTTPException(status_code=422, detail="Result job ID does not match path")
+    try:
+        if not apply_runner_callback(session, job_id, callback):
+            logger.warning("Runner callback job ID not found: %s", job_id)
+            raise HTTPException(status_code=404, detail="Job not found")
+    except SQLAlchemyError as exc:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    return {"status": "ok"}

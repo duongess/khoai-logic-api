@@ -4,7 +4,7 @@
     "application-entrypoint": {
       "id": "application-entrypoint",
       "name": "Application entrypoint and documentation",
-      "description": "Registers the versioned FastAPI routes, provides public liveness, documents setup and contracts, and packages the service for Docker.",
+      "description": "Registers open client and authenticated internal FastAPI routes, provides liveness, documents setup and callback contracts, and packages the service.",
       "files": [
         "Dockerfile",
         "README.md",
@@ -28,12 +28,15 @@
     "job-api": {
       "id": "job-api",
       "name": "Verification job API and coordination",
-      "description": "Authenticates job routes when configured, persists submitted jobs, dispatches background runner calls, and serves job history and details.",
+      "description": "Exposes open client verification and job read routes, authenticates runner callbacks, dispatches runner work, applies idempotent terminal callbacks, and serves job history and details.",
       "files": [
         "src/khoai_logic_api/api/auth.py",
         "src/khoai_logic_api/api/jobs.py",
         "src/khoai_logic_api/services/__init__.py",
-        "src/khoai_logic_api/services/job_service.py"
+        "src/khoai_logic_api/services/job_service.py",
+        "src/khoai_logic_api/api/internal.py",
+        "tests/test_callback.py",
+        "tests/test_public_jobs.py"
       ],
       "dependsOn": [
         "service-configuration",
@@ -43,14 +46,17 @@
       ],
       "invariants": [
         "POST verify responds only after the queued job insert commits.",
-        "Only validated runner results can complete a job; failures are stored with safe error summaries.",
-        "A runner HTTP 200 partial result is completed, while a typed HTTP 503 result is failed and retained."
+        "Only a validated authenticated callback can store a completed runner result; terminal callback retries do not change stored data.",
+        "A runner partial result is completed unless AI 1 returned HTTP 503; that typed partial result is retained as failed.",
+        "Definite dispatch failures cannot replace a terminal callback, and ambiguous transport failures leave room for a later callback.",
+        "Client verify, list, and detail routes require no API key header even when CLIENT_API_KEY is configured.",
+        "Callback logs distinguish authorization failure from unknown or mismatched job IDs without logging keys or request bodies."
       ]
     },
     "job-contracts": {
       "id": "job-contracts",
       "name": "Job JSON contracts",
-      "description": "Validates client verification requests, runner verification results, and persisted job responses.",
+      "description": "Validates client verification requests, runner verification results, internal callback payloads, and persisted job responses.",
       "files": [
         "src/khoai_logic_api/schemas/__init__.py",
         "src/khoai_logic_api/schemas/jobs.py"
@@ -58,7 +64,8 @@
       "dependsOn": null,
       "invariants": [
         "Client claims are nonblank and runner responses must have the requested job ID.",
-        "Client job status is one of queued, running, completed, or failed; runner completion status is complete or partial."
+        "Client job status is one of queued, running, completed, or failed; runner completion status is complete or partial.",
+        "Callback fields must match the typed result, and any result job ID must match the callback path."
       ]
     },
     "job-persistence": {
@@ -82,7 +89,7 @@
     "runner-http-client": {
       "id": "runner-http-client",
       "name": "Runner HTTP client",
-      "description": "Sends validated jobs to the independent runner over HTTP with bounded timeouts and validates its returned JSON.",
+      "description": "Sends validated jobs to the independent runner over HTTP with bounded timeouts and a callback marker; terminal result data arrives separately.",
       "files": [
         "src/khoai_logic_api/clients/__init__.py",
         "src/khoai_logic_api/clients/runner_client.py"
@@ -94,13 +101,13 @@
       "invariants": [
         "The API service does not import runner orchestration or Lean sandbox implementation modules.",
         "Runner request and response bodies, URLs, and secrets are not logged.",
-        "A runner result is accepted only when its job ID matches the submitted job."
+        "The runner HTTP response body is never used as the saved job result."
       ]
     },
     "service-configuration": {
       "id": "service-configuration",
       "name": "Service configuration",
-      "description": "Loads process settings for the API, database, runner, and optional client authentication, and defines the installable Python package.",
+      "description": "Loads process settings for the API, database, runner, and shared callback key; CLIENT_API_KEY is currently unused.",
       "files": [
         "pyproject.toml",
         ".env.example",

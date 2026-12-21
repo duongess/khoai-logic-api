@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator
+from pydantic import BaseModel, ConfigDict, Field, HttpUrl, field_validator, model_validator
 
 
 class StrictModel(BaseModel):
@@ -80,6 +80,36 @@ class RunnerResult(StrictModel):
     summary: str
     overall_note: str
     verified_at: datetime
+
+
+class RunnerCallback(StrictModel):
+    """Require terminal state and fields consistent with a typed runner result."""
+
+    status: Literal["completed", "failed"]
+    verdict: Literal["complete", "partial"] | None = None
+    sub_claims: list[RunnerSubClaim] | None = None
+    evidence: dict[str, RunnerEvidence] | None = None
+    lean_files: list[RunnerLeanFile] | None = None
+    result: RunnerResult | None = None
+    error: str | None = Field(default=None, max_length=2000)
+
+    @model_validator(mode="after")
+    def consistent_result(self) -> "RunnerCallback":
+        """Reject partial columns that disagree with the saved result."""
+
+        if self.status == "completed" and (self.result is None or self.error is not None):
+            raise ValueError("completed callback requires a result and no error")
+        if self.status == "failed" and not self.error:
+            raise ValueError("failed callback requires an error")
+        if self.result is None:
+            if any(value is not None for value in (self.verdict, self.sub_claims, self.evidence, self.lean_files)):
+                raise ValueError("result fields require a typed result")
+            return self
+        expected_evidence = {item.id: item.evidence for item in self.result.sub_claims}
+        if (self.verdict != self.result.status or self.sub_claims != self.result.sub_claims
+                or self.evidence != expected_evidence or self.lean_files != self.result.lean_files):
+            raise ValueError("callback fields must match the typed result")
+        return self
 
 
 class JobResponse(StrictModel):

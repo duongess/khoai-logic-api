@@ -1,0 +1,131 @@
+"""Exercise callback authentication and terminal row updates without PostgreSQL."""
+
+import asyncio
+from datetime import datetime, timezone
+from types import SimpleNamespace
+from uuid import UUID
+
+import httpx
+import pytest
+import anyio.to_thread
+
+from khoai_logic_api.api import auth
+from khoai_logic_api.db.session import get_session
+from khoai_logic_api.main import create_app
+
+JOB_ID = UUID("12345678-1234-5678-1234-567812345678")
+KEY = "test-runner-key"
+
+
+class MemorySession:
+    """Record the row mutations made by the callback service."""
+
+    def __init__(self, job: SimpleNamespace | None) -> None:
+        self.job = job
+        self.commits = 0
+
+    def get(self, _model: object, job_id: UUID, with_for_update: bool = False) -> SimpleNamespace | None:
+        assert with_for_update
+        return self.job if job_id == JOB_ID else None
+
+    def commit(self) -> None:
+        self.commits += 1
+
+    def rollback(self) -> None:
+        pass
+
+
+def payload() -> dict:
+    """Build a typed result with the duplicate callback columns populated."""
+
+    evidence = {"status": "skipped", "queries": {"supporting": "", "counter": "", "base_rate": ""}, "candidates": []}
+    sub_claim = {"id": "C1", "text": "Is this true?", "lean_verdict": "PROVED", "axioms_used": [],
+                 "evidence": evidence, "explanation": "Proof compiled."}
+    lean_file = {"path": "Proof.lean", "sha256": "abc", "content": "theorem C1 : True := by trivial"}
+    result = {"job_id": str(JOB_ID), "status": "complete", "reason": None, "sub_claims": [sub_claim],
+              "lean_files": [lean_file], "lean_report": "exit_code=0", "summary": "Verified.",
+              "overall_note": "", "verified_at": "2026-12-21T00:00:00Z"}
+    return {"status": "completed", "verdict": "complete", "sub_claims": [sub_claim],
+            "evidence": {"C1": evidence}, "lean_files": [lean_file], "result": result, "error": None}
+
+
+def send(session: MemorySession, body: dict, key: str | None = KEY) -> httpx.Response:
+    """Call the real FastAPI route with one injected database session."""
+
+    app = create_app()
+    app.dependency_overrides[get_session] = lambda: session
+
+    async def request() -> httpx.Response:
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            headers = {"X-API-Key": key} if key is not None else {}
+            return await client.post(f"/api/v1/internal/jobs/{JOB_ID}/callback", json=body, headers=headers)
+
+    return asyncio.run(request())
+
+
+@pytest.fixture(autouse=True)
+def runner_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Set callback auth independently of local environment files."""
+
+    monkeypatch.setattr(auth, "get_settings", lambda: SimpleNamespace(runner_api_key=KEY))
+    # Run synchronous FastAPI handlers inline; this test uses an in-memory session.
+    async def run_inline(func, *args, **_kwargs):
+        return func(*args)
+
+    monkeypatch.setattr(anyio.to_thread, "run_sync", run_inline)
+
+
+def test_valid_key_updates_job() -> None:
+    job = SimpleNamespace(status="running", completed_at=None, updated_at=None)
+    session = MemorySession(job)
+    response = send(session, payload())
+    assert response.status_code == 200
+    assert response.json() == {"status": "ok"}
+    assert session.commits == 1
+    assert job.status == "completed" and job.verdict == "complete"
+    assert job.result["sub_claims"][0]["id"] == "C1"
+    assert job.evidence["C1"]["status"] == "skipped"
+    assert job.completed_at == job.updated_at
+    assert job.completed_at <= datetime.now(timezone.utc)
+
+
+@pytest.mark.parametrize("key", [None, "wrong-key"])
+def test_invalid_key_is_rejected(key: str | None, caplog) -> None:
+    session = MemorySession(SimpleNamespace(status="running"))
+    assert send(session, payload(), key).status_code == 401
+    assert session.commits == 0
+    assert "callback authorization failed" in caplog.text
+    assert KEY not in caplog.text
+
+
+def test_unknown_job_returns_404(caplog) -> None:
+    assert send(MemorySession(None), payload()).status_code == 404
+    assert "callback job ID not found" in caplog.text
+
+
+@pytest.mark.parametrize("status", ["completed", "failed"])
+def test_retry_preserves_terminal_data(status: str) -> None:
+    job = SimpleNamespace(status=status, verdict="partial", result={"saved": True},
+                          error=None, completed_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
+                          updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+    session = MemorySession(job)
+    assert send(session, payload()).status_code == 200
+    assert session.commits == 0
+    assert job.verdict == "partial" and job.result == {"saved": True}
+    assert job.completed_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
+
+
+def test_mismatched_result_id_returns_422() -> None:
+    body = payload()
+    body["result"]["job_id"] = "aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa"
+    session = MemorySession(SimpleNamespace(status="running"))
+    assert send(session, body).status_code == 422
+    assert session.commits == 0
+
+
+def test_failed_callback_stores_safe_error() -> None:
+    job = SimpleNamespace(status="running", completed_at=None, updated_at=None)
+    body = {"status": "failed", "error": "Runner verification failed"}
+    assert send(MemorySession(job), body).status_code == 200
+    assert job.status == "failed" and job.result is None
+    assert job.error == "Runner verification failed"

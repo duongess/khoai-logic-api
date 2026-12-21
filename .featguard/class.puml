@@ -25,6 +25,12 @@ package "Contracts" {
     lean_files: list
     verified_at: datetime
   }
+  class RunnerCallback <<Pydantic>> {
+    status: completed | failed
+    verdict: complete | partial
+    result: RunnerResult
+    error: str
+  }
   class JobResponse <<Pydantic>> {
     id: UUID
     status: str
@@ -46,27 +52,26 @@ package "Persistence" {
 }
 package "Coordination" {
   class RunnerClient {
-    verify(job_id, request): RunnerReply
-  }
-  class RunnerReply <<dataclass>> {
-    status_code: int
-    result: RunnerResult
+    verify(job_id, request): int
   }
   class "job_service module" as JobService <<module>> {
     create_job(session, request)
     list_jobs(session, limit, offset)
     dispatch_job(job_id)
+    apply_runner_callback(session, job_id, callback)
   }
   class "jobs router" as JobsRouter <<module>>
+  class "internal router" as InternalRouter <<module>>
   class "health router" as HealthRouter <<module>>
 }
 Settings <-- RunnerClient
 VerifyRequest <-- RunnerClient
-RunnerClient --> RunnerReply
-RunnerReply --> RunnerResult
+RunnerCallback --> RunnerResult
 JobService --> RunnerClient
 JobService --> VerificationJob
+JobService --> RunnerCallback
 JobsRouter --> JobService
+InternalRouter --> JobService
 JobsRouter --> JobResponse
 HealthRouter --> Settings
 VerificationJob --> JobResponse

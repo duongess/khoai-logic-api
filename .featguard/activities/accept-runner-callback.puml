@@ -1,0 +1,29 @@
+@startuml
+title Accept terminal runner callback
+start
+:Receive POST /api/v1/internal/jobs/{job_id}/callback;
+if (X-API-Key missing or invalid?) then (yes)
+  :Log callback authorization failure without key;
+  :Return 401;
+  stop
+endif
+:Validate terminal payload and typed result;
+if (Invalid fields or mismatched job ID?) then (yes)
+  :Log mismatched job ID when available;
+  :Return 422;
+  stop
+endif
+:Lock verification_jobs row;
+if (Database unavailable?) then (yes)
+  :Return 503;
+elseif (Job absent?) then (yes)
+  :Log unknown job ID;
+  :Return 404;
+elseif (Already completed or failed?) then (yes)
+  :Return 200 without changing data;
+else (no)
+  :Store status, result fields, error, and timestamps;
+  :Commit and return 200;
+endif
+stop
+@enduml

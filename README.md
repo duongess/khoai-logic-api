@@ -23,7 +23,7 @@ psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_init.sql
 uvicorn khoai_logic_api.main:app --host 0.0.0.0 --port "${PORT:-8000}"
 ```
 
-Check `GET http://localhost:8000/api/v1/health` or open `/docs`. Health is a liveness endpoint and does not check PostgreSQL or the runner. Job endpoints return `503` when PostgreSQL is not configured or available. Set `CLIENT_API_KEY` to require a bearer token for job endpoints; without it, client authentication is disabled for local development. `RUNNER_API_KEY` is sent only to the runner.
+Check `GET http://localhost:8000/api/v1/health` or open `/docs`. Health is a liveness endpoint and does not check PostgreSQL or the runner. Client job endpoints are currently open and return `503` when PostgreSQL is not configured or available. `CLIENT_API_KEY` is not enforced. Set the same nonempty `RUNNER_API_KEY` in both services so the runner can authenticate result callbacks.
 
 ```sh
 curl -X POST http://localhost:8000/api/v1/verify \
@@ -31,7 +31,7 @@ curl -X POST http://localhost:8000/api/v1/verify \
   -d '{"claim":"True","mode":"logic_only","source_urls":[],"is_public":false}'
 ```
 
-The API returns `202` with a job ID. Poll `/api/v1/jobs/{job_id}` for the saved result, or list recent jobs at `/api/v1/jobs`. Dispatch uses an in-process background task, so this scaffold is intended for a single development instance; a durable worker should replace that mechanism before production use. See [docs/SPEC.md](docs/SPEC.md) for contracts and failure behavior.
+The API returns `202` with a job ID. The runner posts the terminal result to the authenticated callback; poll `/api/v1/jobs/{job_id}` for the saved result, or list recent jobs at `/api/v1/jobs`. Dispatch uses an in-process background task, so this scaffold is intended for a single development instance; a durable worker should replace that mechanism before production use. See [docs/SPEC.md](docs/SPEC.md) for contracts and failure behavior.
 
 ## Docker
 

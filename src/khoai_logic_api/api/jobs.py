@@ -6,13 +6,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from khoai_logic_api.api.auth import require_client_auth
 from khoai_logic_api.db.models import VerificationJob
 from khoai_logic_api.db.session import get_session
 from khoai_logic_api.schemas.jobs import JobResponse, VerifyRequest
 from khoai_logic_api.services.job_service import create_job, dispatch_job, list_jobs
 
-router = APIRouter(prefix="/api/v1", dependencies=[Depends(require_client_auth)])
+# Client job routes are open; internal callbacks use a separate authenticated router.
+router = APIRouter(prefix="/api/v1")
 
 
 @router.post("/verify", response_model=JobResponse, status_code=202)

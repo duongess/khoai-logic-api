@@ -2,10 +2,6 @@
 title List job history
 start
 :Receive GET /api/v1/jobs;
-if (Client authentication configured and invalid?) then (yes)
-  :Return 401;
-  stop
-endif
 if (Pagination invalid?) then (yes)
   :Return 422;
   stop
