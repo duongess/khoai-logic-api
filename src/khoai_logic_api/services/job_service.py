@@ -77,13 +77,12 @@ def list_jobs(session: Session, limit: int, offset: int, status: str | None = No
 
 
 def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallback) -> bool:
-    """Lock the row so concurrent callback retries cannot replace terminal data."""
+    """Lock and replace the job result while preserving its first timestamps."""
 
     job = session.get(VerificationJob, job_id, with_for_update=True)
     if job is None:
         return False
-    if job.status in ("completed", "failed", "rejected"):
-        return True
+    first_completion = job.completed_at is None
     job.status = callback.status
     job.verdict = callback.verdict
     job.sub_claims = [item.model_dump(mode="json") for item in callback.sub_claims] if callback.sub_claims is not None else None
@@ -92,26 +91,25 @@ def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallba
     job.result = callback.result.model_dump(mode="json") if callback.result is not None else None
     job.error = callback.error
     now = datetime.now(timezone.utc)
-    # A callback may be the first signal from a manually started runner.
-    if getattr(job, "started_at", None) is None:
-        job.started_at = now
-    job.updated_at = job.completed_at = now
+    job.updated_at = now
+    if first_completion:
+        job.completed_at = now
     session.commit()
-    notify_job(job)
+    if first_completion:
+        notify_job(job)
     return True
 
 
 def start_job(session: Session, job_id: UUID) -> str | None:
-    """Record the first runner start without replacing an earlier timestamp."""
+    """Mark a queued or replayed job running without replacing its first start."""
 
     job = session.get(VerificationJob, job_id, with_for_update=True)
     if job is None:
         return None
-    if job.status in ("completed", "failed", "rejected"):
-        return job.status
-    if job.status == "queued" or job.started_at is None:
+    was_terminal = job.status in ("completed", "failed", "rejected")
+    if job.status != "running" or job.started_at is None:
         now = datetime.now(timezone.utc)
-        if job.started_at is None:
+        if job.started_at is None and not was_terminal:
             job.started_at = now
         job.status = "running"
         job.updated_at = now

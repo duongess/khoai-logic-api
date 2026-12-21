@@ -110,16 +110,20 @@ def test_unknown_job_returns_404(caplog) -> None:
     assert "callback job ID not found" in caplog.text
 
 
-@pytest.mark.parametrize("status", ["completed", "failed"])
-def test_retry_preserves_terminal_data(status: str) -> None:
+@pytest.mark.parametrize("status", ["completed", "failed", "rejected"])
+def test_callback_replaces_terminal_data_without_replacing_first_timestamps(status: str) -> None:
+    first = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    started = datetime(2025, 12, 31, tzinfo=timezone.utc)
     job = SimpleNamespace(status=status, verdict="partial", result={"saved": True},
-                          error=None, completed_at=datetime(2026, 1, 1, tzinfo=timezone.utc),
-                          updated_at=datetime(2026, 1, 1, tzinfo=timezone.utc))
+                          error="old error", started_at=started, completed_at=first,
+                          updated_at=first)
     session = MemorySession(job)
     assert send(session, payload()).status_code == 200
-    assert session.commits == 0
-    assert job.verdict == "partial" and job.result == {"saved": True}
-    assert job.completed_at == datetime(2026, 1, 1, tzinfo=timezone.utc)
+    assert session.commits == 1
+    assert job.status == "completed" and job.verdict == "complete"
+    assert job.result["summary"] == "Verified." and job.error is None
+    assert job.started_at == started and job.completed_at == first
+    assert job.updated_at > first
 
 
 def test_mismatched_result_id_returns_422() -> None:
@@ -141,13 +145,28 @@ def test_failed_callback_stores_safe_error() -> None:
     assert job.error == "Runner verification failed"
 
 
+def test_failed_replay_clears_previous_result() -> None:
+    first = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    job = SimpleNamespace(status="completed", verdict="complete", sub_claims=[{"id": "C1"}],
+                          evidence={"C1": {}}, lean_files=[{"path": "Proof.lean"}],
+                          result={"saved": True}, error=None, started_at=first,
+                          completed_at=first, updated_at=first)
+    session = MemorySession(job)
+    assert send(session, {"status": "failed", "error": "Replay failed"}).status_code == 200
+    assert session.commits == 1 and job.status == "failed"
+    assert all(getattr(job, field) is None for field in
+               ("verdict", "sub_claims", "evidence", "lean_files", "result"))
+    assert job.error == "Replay failed"
+    assert job.started_at == job.completed_at == first and job.updated_at > first
+
+
 def test_queued_job_accepts_manual_runner_callback() -> None:
-    job = SimpleNamespace(status="queued", completed_at=None, updated_at=None)
+    job = SimpleNamespace(status="queued", started_at=None, completed_at=None, updated_at=None)
     session = MemorySession(job)
     assert send(session, payload()).status_code == 200
     assert job.status == "completed"
     assert job.completed_at is not None
-    assert job.started_at == job.completed_at
+    assert job.started_at is None
 
 
 def test_start_records_manual_runner_time_once() -> None:
@@ -165,13 +184,17 @@ def test_start_records_manual_runner_time_once() -> None:
     assert job.started_at == started and job.completed_at >= started
 
 
-def test_start_requires_key_and_preserves_terminal_job() -> None:
-    job = SimpleNamespace(status="completed", started_at=None, updated_at=None)
+def test_start_requires_key_and_marks_terminal_job_running_for_replay() -> None:
+    started = datetime(2026, 1, 1, tzinfo=timezone.utc)
+    completed = datetime(2026, 1, 2, tzinfo=timezone.utc)
+    job = SimpleNamespace(status="completed", started_at=started, completed_at=completed, updated_at=completed)
     session = MemorySession(job)
     assert send(session, {}, key="wrong", endpoint="start").status_code == 401
-    assert send(session, {}, endpoint="start").status_code == 409
+    assert send(session, {}, endpoint="start").status_code == 200
     assert send(MemorySession(None), {}, endpoint="start").status_code == 404
-    assert job.started_at is None and session.commits == 0
+    assert job.status == "running" and job.started_at == started
+    assert job.completed_at == completed and job.updated_at > completed
+    assert session.commits == 1
 
 
 def test_start_keeps_automatic_dispatch_time() -> None:
@@ -189,7 +212,7 @@ def test_callback_notifies_once_after_commit() -> None:
     with patch("khoai_logic_api.services.job_service.notify_job") as notify:
         assert send(session, payload()).status_code == 200
         assert send(session, payload()).status_code == 200
-    assert session.commits == 1
+    assert session.commits == 2
     notify.assert_called_once_with(job)
 
 
@@ -208,7 +231,8 @@ def test_reject_requires_key_and_saves_reason_once() -> None:
     assert job.completed_at == job.updated_at
     notify.assert_called_once_with(job)
     assert send(session, payload()).status_code == 200
-    assert job.status == "rejected" and session.commits == 1
+    assert job.status == "completed" and session.commits == 2
+    assert job.error is None
 
 
 def test_reject_preserves_completed_job() -> None:

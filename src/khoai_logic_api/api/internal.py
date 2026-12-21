@@ -34,7 +34,7 @@ def job_start(job_id: UUID, session: Session = Depends(get_session)) -> dict[str
 
 @router.post("/jobs/{job_id}/callback")
 def job_callback(job_id: UUID, callback: RunnerCallback, session: Session = Depends(get_session)) -> dict[str, str]:
-    """Store a validated result once and acknowledge safe retries."""
+    """Store each validated result for the job."""
 
     if callback.result is not None and callback.result.job_id != job_id:
         logger.warning("Runner callback job ID mismatch for job %s", job_id)
