@@ -1,4 +1,4 @@
-"""Authenticated runner callback for terminal verification jobs."""
+"""Authenticated runner terminal callback route."""
 
 import logging
 from uuid import UUID

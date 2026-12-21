@@ -31,7 +31,28 @@ curl -X POST http://localhost:8000/api/v1/verify \
   -d '{"claim":"True","mode":"logic_only","source_urls":[],"is_public":false}'
 ```
 
-The API returns `202` with a job ID. The runner posts the terminal result to the authenticated callback; poll `/api/v1/jobs/{job_id}` for the saved result, or list recent jobs at `/api/v1/jobs`. Dispatch uses an in-process background task, so this scaffold is intended for a single development instance; a durable worker should replace that mechanism before production use. See [docs/SPEC.md](docs/SPEC.md) for contracts and failure behavior.
+The API returns `202` with `job_id` and a queued job. With the default
+`REQUIRE_RUNNER_APPROVAL=true`, use that ID to trigger the runner manually:
+
+```sh
+set -a
+. ./.env
+set +a
+curl -X POST http://localhost:5000/verify \
+  -H "Authorization: Bearer $RUNNER_API_KEY" \
+  -H 'X-Callback-Required: 1' \
+  -H 'Content-Type: application/json' \
+  -d '{"job_id":"<job_id>","claim_text":"True","source_urls":[],"mode":"logic_only","is_public":false}'
+```
+
+The request body must use the saved job ID and the same claim fields. The runner
+posts the terminal result to the authenticated callback. Set
+`REQUIRE_RUNNER_APPROVAL=false` for automatic dispatch after submission. Poll
+`/api/v1/jobs/{job_id}` for the saved result, or list recent jobs at
+`/api/v1/jobs`. Automatic dispatch uses an in-process background task, so this scaffold is
+intended for a single development instance; a durable worker should replace that
+mechanism before production use. See [docs/SPEC.md](docs/SPEC.md) for contracts
+and failure behavior.
 
 ## Docker
 

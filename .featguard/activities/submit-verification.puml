@@ -11,16 +11,20 @@ if (Database unavailable?) then (yes)
   :Return 503;
   stop
 endif
-:Return 202 with job ID and Location;
-:Background task sets status running;
-:Resolve the host-published runner through the Docker host gateway in Compose;
-:POST runner /verify with bearer key and callback marker;
-if (Definite dispatch failure?) then (yes)
-  :Set still-running job failed with safe error;
-elseif (Ambiguous transport failure?) then (yes)
-  :Leave running for a possible late callback;
+:Return 202 with job_id and Location;
+if (REQUIRE_RUNNER_APPROVAL?) then (yes)
+  :Leave job queued for an operator to call runner POST /verify;
 else (no)
-  :Wait for the separate authenticated callback;
+  :Schedule existing background dispatch;
+  :Set job running and resolve the runner address;
+  :POST runner /verify with bearer key and callback marker;
+  if (Definite dispatch failure?) then (yes)
+    :Set still-running job failed with safe error;
+  elseif (Ambiguous transport failure?) then (yes)
+    :Leave running for a possible late callback;
+  else (no)
+    :Wait for the separate authenticated callback;
+  endif
 endif
 stop
 @enduml

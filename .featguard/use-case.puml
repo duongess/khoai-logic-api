@@ -2,6 +2,7 @@
 left to right direction
 title Khoai Logic API use cases
 actor Client
+actor Operator
 actor "Khoai Logic Runner" as Runner
 database "Supabase PostgreSQL" as Database
 rectangle "Khoai Logic API" {
@@ -11,6 +12,7 @@ rectangle "Khoai Logic API" {
   usecase "Get job detail" as Detail
   usecase "Persist job state and result" as Persist
   usecase "Request runner verification" as VerifyRunner
+  usecase "Verify queued job manually" as ManualVerify
   usecase "Accept terminal runner callback" as Callback
   usecase "Authenticate runner callback" as RunnerAuth
 }
@@ -19,7 +21,9 @@ Client --> Submit
 Client --> List
 Client --> Detail
 Submit ..> Persist : <<include>>
-Submit ..> VerifyRunner : <<include>>
+Submit ..> VerifyRunner : <<extend>>
+Operator --> ManualVerify
+ManualVerify --> Runner
 List ..> Persist : <<include>>
 Detail ..> Persist : <<include>>
 VerifyRunner --> Runner

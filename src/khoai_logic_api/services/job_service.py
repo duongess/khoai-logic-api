@@ -74,11 +74,11 @@ def _save_dispatch_failure(job_id: UUID, error: str) -> None:
 
 
 def dispatch_job(job_id: UUID) -> None:
-    """Move queued to running, then call the runner outside the DB session."""
+    """Dispatch one queued job outside the DB session."""
 
     try:
         with new_session() as session:
-            job = session.get(VerificationJob, job_id)
+            job = session.get(VerificationJob, job_id, with_for_update=True)
             if job is None or job.status != "queued":
                 return
             request = VerifyRequest(
@@ -88,7 +88,7 @@ def dispatch_job(job_id: UUID) -> None:
                 is_public=job.is_public,
             )
             job.status = "running"
-            job.started_at = datetime.now(timezone.utc)
+            job.started_at = job.updated_at = datetime.now(timezone.utc)
             session.commit()
         try:
             status_code = RunnerClient(get_settings()).verify(job_id, request)

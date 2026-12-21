@@ -4,7 +4,7 @@
     "application-entrypoint": {
       "id": "application-entrypoint",
       "name": "Application entrypoint and documentation",
-      "description": "Registers open client and authenticated internal FastAPI routes, provides liveness, documents setup and callback contracts, and packages the service. Docker Compose starts the API with a host-gateway route to the separately published runner.",
+      "description": "Registers open client and authenticated internal FastAPI routes, provides liveness, documents setup and callback contracts, and packages the service. Docker Compose starts the API with a host-gateway route to the separately published runner. Documentation explains manual approval and automatic dispatch settings.",
       "files": [
         "Dockerfile",
         "docker-compose.yml",
@@ -24,13 +24,14 @@
         "GET /api/v1/health remains public and does not require database or runner availability.",
         "The API gateway never performs LLM orchestration or Lean sandbox execution.",
         "The documented client and runner contracts match the implemented routes and adapters.",
-        "The API Compose service loads local environment settings and reaches the host-published runner without changing API route contracts."
+        "The API Compose service loads local environment settings and reaches the host-published runner without changing API route contracts.",
+        "Documentation distinguishes queued manual verification from automatic dispatch and documents the authenticated callback route."
       ]
     },
     "job-api": {
       "id": "job-api",
       "name": "Verification job API and coordination",
-      "description": "Exposes open client verification and job read routes, authenticates runner callbacks, dispatches runner work, applies idempotent terminal callbacks, and serves job history and details.",
+      "description": "Exposes open client job routes, leaves approval-gated jobs queued for direct runner verification, dispatches automatically only when approval is disabled, authenticates callbacks, persists idempotent terminal results, and serves job history.",
       "files": [
         "src/khoai_logic_api/api/auth.py",
         "src/khoai_logic_api/api/jobs.py",
@@ -52,13 +53,16 @@
         "A runner partial result is completed unless AI 1 returned HTTP 503; that typed partial result is retained as failed.",
         "Definite dispatch failures cannot replace a terminal callback, and ambiguous transport failures leave room for a later callback.",
         "Client verify, list, and detail routes require no API key header even when CLIENT_API_KEY is configured.",
-        "Callback logs distinguish authorization failure from unknown or mismatched job IDs without logging keys or request bodies."
+        "Callback logs distinguish authorization failure from unknown or mismatched job IDs without logging keys or request bodies.",
+        "The default approval setting leaves newly created jobs queued without runner dispatch; disabling it retains automatic background dispatch.",
+        "The API does not expose an internal job claim route; a callback may finish a queued manual job.",
+        "Runner callbacks require the shared X-API-Key without exposing it in logs."
       ]
     },
     "job-contracts": {
       "id": "job-contracts",
       "name": "Job JSON contracts",
-      "description": "Validates client verification requests, runner verification results, internal callback payloads, and persisted job responses.",
+      "description": "Validates client verification requests, runner verification results, internal callback payloads, persisted job responses, and the submission response with job_id.",
       "files": [
         "src/khoai_logic_api/schemas/__init__.py",
         "src/khoai_logic_api/schemas/jobs.py"
@@ -67,7 +71,8 @@
       "invariants": [
         "Client claims are nonblank and runner responses must have the requested job ID.",
         "Client job status is one of queued, running, completed, or failed; runner completion status is complete or partial.",
-        "Callback fields must match the typed result, and any result job ID must match the callback path."
+        "Callback fields must match the typed result, and any result job ID must match the callback path.",
+        "The submission response exposes job_id equal to the saved job ID."
       ]
     },
     "job-persistence": {
@@ -109,7 +114,7 @@
     "service-configuration": {
       "id": "service-configuration",
       "name": "Service configuration",
-      "description": "Loads process settings for the API, database, runner, and shared callback key; CLIENT_API_KEY is currently unused.",
+      "description": "Loads process settings for the API, database, runner, shared callback key, and manual approval flag; CLIENT_API_KEY is currently unused.",
       "files": [
         "pyproject.toml",
         ".env.example",
@@ -119,7 +124,8 @@
       "dependsOn": null,
       "invariants": [
         "Runtime settings come from environment variables and no real credentials are committed.",
-        "The service targets Python 3.12 and keeps runtime dependencies limited to its HTTP, validation, and PostgreSQL stack."
+        "The service targets Python 3.12 and keeps runtime dependencies limited to its HTTP, validation, and PostgreSQL stack.",
+        "REQUIRE_RUNNER_APPROVAL defaults to true and accepts explicit boolean environment values."
       ]
     }
   }

@@ -94,7 +94,7 @@ def test_invalid_key_is_rejected(key: str | None, caplog) -> None:
     session = MemorySession(SimpleNamespace(status="running"))
     assert send(session, payload(), key).status_code == 401
     assert session.commits == 0
-    assert "callback authorization failed" in caplog.text
+    assert "internal authorization failed" in caplog.text
     assert KEY not in caplog.text
 
 
@@ -129,3 +129,11 @@ def test_failed_callback_stores_safe_error() -> None:
     assert send(MemorySession(job), body).status_code == 200
     assert job.status == "failed" and job.result is None
     assert job.error == "Runner verification failed"
+
+
+def test_queued_job_accepts_manual_runner_callback() -> None:
+    job = SimpleNamespace(status="queued", completed_at=None, updated_at=None)
+    session = MemorySession(job)
+    assert send(session, payload()).status_code == 200
+    assert job.status == "completed"
+    assert job.completed_at is not None

@@ -16,6 +16,21 @@ class Settings:
     runner_api_key: str
     runner_timeout_seconds: float
     client_api_key: str
+    require_runner_approval: bool
+
+
+def _read_bool(name: str, default: bool) -> bool:
+    """Reject ambiguous boolean environment values."""
+
+    value = os.getenv(name)
+    if value is None:
+        return default
+    normalized = value.strip().lower()
+    if normalized in ("true", "1", "yes", "on"):
+        return True
+    if normalized in ("false", "0", "no", "off"):
+        return False
+    raise ValueError(f"{name} must be a boolean")
 
 
 @lru_cache
@@ -34,4 +49,5 @@ def get_settings() -> Settings:
         runner_api_key=os.getenv("RUNNER_API_KEY", ""),
         runner_timeout_seconds=timeout,
         client_api_key=os.getenv("CLIENT_API_KEY", ""),
+        require_runner_approval=_read_bool("REQUIRE_RUNNER_APPROVAL", True),
     )

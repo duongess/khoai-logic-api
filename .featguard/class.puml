@@ -9,6 +9,7 @@ package "Configuration" {
     runner_api_key: str
     runner_timeout_seconds: float
     client_api_key: str
+    require_runner_approval: bool
   }
 }
 package "Contracts" {
@@ -37,6 +38,9 @@ package "Contracts" {
     verdict: str
     result: RunnerResult
   }
+  class VerifyResponse <<Pydantic>> {
+    job_id: UUID
+  }
 }
 package "Persistence" {
   class VerificationJob <<SQLAlchemy>> {
@@ -61,7 +65,9 @@ package "Coordination" {
     apply_runner_callback(session, job_id, callback)
   }
   class "jobs router" as JobsRouter <<module>>
-  class "internal router" as InternalRouter <<module>>
+  class "internal router" as InternalRouter <<module>> {
+    job_callback(job_id, callback)
+  }
   class "health router" as HealthRouter <<module>>
 }
 Settings <-- RunnerClient
@@ -73,6 +79,8 @@ JobService --> RunnerCallback
 JobsRouter --> JobService
 InternalRouter --> JobService
 JobsRouter --> JobResponse
+VerifyResponse --|> JobResponse
+JobsRouter --> VerifyResponse
 HealthRouter --> Settings
 VerificationJob --> JobResponse
 @enduml

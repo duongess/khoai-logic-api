@@ -11,9 +11,9 @@ logger = logging.getLogger(__name__)
 
 
 def require_runner_auth(x_api_key: str | None = Header(default=None)) -> None:
-    """Accept internal callbacks only with the configured runner key."""
+    """Accept internal runner requests only with the configured key."""
 
     expected = get_settings().runner_api_key
     if not expected or not x_api_key or not compare_digest(x_api_key, expected):
-        logger.warning("Runner callback authorization failed")
+        logger.warning("Runner internal authorization failed")
         raise HTTPException(status_code=401, detail="Unauthorized")

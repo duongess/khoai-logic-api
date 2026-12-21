@@ -6,18 +6,19 @@ from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query, R
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
+from khoai_logic_api.config import get_settings
 from khoai_logic_api.db.models import VerificationJob
 from khoai_logic_api.db.session import get_session
-from khoai_logic_api.schemas.jobs import JobResponse, VerifyRequest
+from khoai_logic_api.schemas.jobs import JobResponse, VerifyRequest, VerifyResponse
 from khoai_logic_api.services.job_service import create_job, dispatch_job, list_jobs
 
 # Client job routes are open; internal callbacks use a separate authenticated router.
 router = APIRouter(prefix="/api/v1")
 
 
-@router.post("/verify", response_model=JobResponse, status_code=202)
+@router.post("/verify", response_model=VerifyResponse, status_code=202)
 def verify(request: VerifyRequest, background_tasks: BackgroundTasks, response: Response, session: Session = Depends(get_session)) -> VerificationJob:
-    """Persist a queued job and schedule its runner request."""
+    """Persist a queued job and dispatch only when approval is disabled."""
 
     try:
         job = create_job(session, request)
@@ -25,7 +26,9 @@ def verify(request: VerifyRequest, background_tasks: BackgroundTasks, response: 
         session.rollback()
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
     response.headers["Location"] = f"/api/v1/jobs/{job.id}"
-    background_tasks.add_task(dispatch_job, job.id)
+    # Manual approval leaves the committed row queued for a direct runner request.
+    if not get_settings().require_runner_approval:
+        background_tasks.add_task(dispatch_job, job.id)
     return job
 
 

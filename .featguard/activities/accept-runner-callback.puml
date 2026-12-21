@@ -22,6 +22,7 @@ elseif (Job absent?) then (yes)
 elseif (Already completed or failed?) then (yes)
   :Return 200 without changing data;
 else (no)
+  :Accept queued manual or running automatic job;
   :Store status, result fields, error, and timestamps;
   :Commit and return 200;
 endif

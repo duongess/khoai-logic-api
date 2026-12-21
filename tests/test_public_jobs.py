@@ -1,6 +1,7 @@
-"""Check open client job routes and authenticated runner dispatch."""
+"""Check open client routes and approval settings."""
 
 import asyncio
+from contextlib import nullcontext
 from datetime import datetime, timezone
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -17,6 +18,7 @@ from khoai_logic_api.db.models import VerificationJob
 from khoai_logic_api.db.session import get_session
 from khoai_logic_api.main import create_app
 from khoai_logic_api.schemas.jobs import VerifyRequest
+from khoai_logic_api.services import job_service
 
 JOB_ID = UUID("12345678-1234-5678-1234-567812345678")
 NOW = datetime(2026, 12, 21, tzinfo=timezone.utc)
@@ -29,6 +31,7 @@ class MemorySession:
         self.job = VerificationJob(id=JOB_ID, claim="A claim", mode="logic_only", source_urls=[],
                                    is_public=False, status="queued", created_at=NOW, updated_at=NOW)
         self.commits = 0
+        self.dispatches: list[UUID] = []
 
     def add(self, job: VerificationJob) -> None:
         job.id = JOB_ID
@@ -45,7 +48,7 @@ class MemorySession:
     def scalars(self, _statement: object) -> list[VerificationJob]:
         return [self.job]
 
-    def get(self, _model: object, job_id: UUID) -> VerificationJob | None:
+    def get(self, _model: object, job_id: UUID, with_for_update: bool = False) -> VerificationJob | None:
         return self.job if job_id == JOB_ID else None
 
 
@@ -55,11 +58,13 @@ def app_and_session(monkeypatch: pytest.MonkeyPatch):
 
     monkeypatch.setenv("CLIENT_API_KEY", "unused-client-key")
     monkeypatch.setenv("RUNNER_API_KEY", "runner-key")
+    monkeypatch.delenv("REQUIRE_RUNNER_APPROVAL", raising=False)
     get_settings.cache_clear()
     session = MemorySession()
     app = create_app()
     app.dependency_overrides[get_session] = lambda: session
-    monkeypatch.setattr(jobs, "dispatch_job", lambda _job_id: None)
+    # Record scheduled work without making a runner HTTP request.
+    monkeypatch.setattr(jobs, "dispatch_job", lambda job_id: session.dispatches.append(job_id))
 
     # Run the synchronous handlers inline with this in-memory test session.
     async def run_inline(func, *args, **_kwargs):
@@ -70,21 +75,70 @@ def app_and_session(monkeypatch: pytest.MonkeyPatch):
     get_settings.cache_clear()
 
 
-def send(app, method: str, path: str, body: dict | None = None) -> httpx.Response:
+def send(app, method: str, path: str, body: dict | None = None,
+         headers: dict[str, str] | None = None) -> httpx.Response:
     """Exercise an API route with no authorization or API key header."""
 
     async def request() -> httpx.Response:
         async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-            return await client.request(method, path, json=body)
+            return await client.request(method, path, json=body, headers=headers)
 
     return asyncio.run(request())
 
 
-def test_verify_is_open(app_and_session) -> None:
+@pytest.mark.parametrize("approval_value", [None, "true"])
+def test_verify_is_open(app_and_session, monkeypatch: pytest.MonkeyPatch,
+                        approval_value: str | None) -> None:
     app, session = app_and_session
+    if approval_value is not None:
+        monkeypatch.setenv("REQUIRE_RUNNER_APPROVAL", approval_value)
+        get_settings.cache_clear()
     response = send(app, "POST", "/api/v1/verify", {"claim": "A claim", "mode": "logic_only"})
     assert response.status_code == 202
+    assert response.json()["job_id"] == str(JOB_ID)
     assert response.headers["Location"] == f"/api/v1/jobs/{JOB_ID}"
+    assert session.commits == 1
+    assert session.job.status == "queued"
+    assert session.dispatches == []
+
+
+def test_verify_auto_dispatches_when_approval_disabled(app_and_session, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, session = app_and_session
+    monkeypatch.setenv("REQUIRE_RUNNER_APPROVAL", "false")
+    get_settings.cache_clear()
+    response = send(app, "POST", "/api/v1/verify", {"claim": "A claim", "mode": "logic_only"})
+    assert response.status_code == 202
+    assert session.commits == 1
+    assert session.dispatches == [JOB_ID]
+
+
+def test_claim_route_is_removed(app_and_session) -> None:
+    app, session = app_and_session
+    response = send(app, "POST", "/api/v1/internal/jobs/claim", headers={"X-API-Key": "runner-key"})
+    assert response.status_code == 404
+    assert session.job.status == "queued"
+    assert session.dispatches == []
+
+
+def test_auto_dispatch_uses_existing_runner_request(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Automatic dispatch sends the saved job to the runner."""
+
+    session = MemorySession()
+    sent: list[tuple[UUID, VerifyRequest]] = []
+
+    class FakeRunnerClient:
+        def __init__(self, _settings: object) -> None:
+            pass
+
+        def verify(self, job_id: UUID, request: VerifyRequest) -> int:
+            sent.append((job_id, request))
+            return 200
+
+    monkeypatch.setattr(job_service, "new_session", lambda: nullcontext(session))
+    monkeypatch.setattr(job_service, "RunnerClient", FakeRunnerClient)
+    job_service.dispatch_job(JOB_ID)
+    assert sent[0][0] == JOB_ID and sent[0][1].claim == "A claim"
+    assert session.job.status == "running"
     assert session.commits == 1
 
 

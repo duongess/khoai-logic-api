@@ -133,3 +133,9 @@ class JobResponse(StrictModel):
     updated_at: datetime
     started_at: datetime | None
     completed_at: datetime | None
+
+
+class VerifyResponse(JobResponse):
+    """Expose the saved job ID for a direct runner request."""
+
+    job_id: UUID = Field(validation_alias="id")
