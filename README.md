@@ -35,4 +35,22 @@ The API returns `202` with a job ID. The runner posts the terminal result to the
 
 ## Docker
 
-Build with `docker build -t khoai-logic-api .` and run with `docker run --env-file .env -p 8000:8000 khoai-logic-api`. Apply the SQL migration separately before submitting jobs. In a container, `RUNNER_BASE_URL` must resolve from that container rather than from the host shell.
+With the runner Compose service publishing port 5000 on the Docker host, run:
+
+```sh
+docker compose up --build
+```
+
+The API Compose service loads `.env` and sets `RUNNER_BASE_URL` to
+`http://host.docker.internal:5000`, which resolves from inside the API container.
+The runner uses `http://host.docker.internal:8000` to send callbacks to this API.
+Open `http://127.0.0.1:8000/docs` from the host. Apply the SQL migration
+separately before submitting jobs.
+
+For a standalone container, use the same runner address:
+
+```sh
+docker build -t khoai-logic-api .
+docker run --env-file .env --add-host=host.docker.internal:host-gateway \
+  -e RUNNER_BASE_URL=http://host.docker.internal:5000 -p 8000:8000 khoai-logic-api
+```

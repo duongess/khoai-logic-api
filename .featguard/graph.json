@@ -4,9 +4,10 @@
     "application-entrypoint": {
       "id": "application-entrypoint",
       "name": "Application entrypoint and documentation",
-      "description": "Registers open client and authenticated internal FastAPI routes, provides liveness, documents setup and callback contracts, and packages the service.",
+      "description": "Registers open client and authenticated internal FastAPI routes, provides liveness, documents setup and callback contracts, and packages the service. Docker Compose starts the API with a host-gateway route to the separately published runner.",
       "files": [
         "Dockerfile",
+        "docker-compose.yml",
         "README.md",
         "docs/SPEC.md",
         "src/khoai_logic_api/main.py",
@@ -22,7 +23,8 @@
       "invariants": [
         "GET /api/v1/health remains public and does not require database or runner availability.",
         "The API gateway never performs LLM orchestration or Lean sandbox execution.",
-        "The documented client and runner contracts match the implemented routes and adapters."
+        "The documented client and runner contracts match the implemented routes and adapters.",
+        "The API Compose service loads local environment settings and reaches the host-published runner without changing API route contracts."
       ]
     },
     "job-api": {

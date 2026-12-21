@@ -13,6 +13,7 @@ if (Database unavailable?) then (yes)
 endif
 :Return 202 with job ID and Location;
 :Background task sets status running;
+:Resolve the host-published runner through the Docker host gateway in Compose;
 :POST runner /verify with bearer key and callback marker;
 if (Definite dispatch failure?) then (yes)
   :Set still-running job failed with safe error;

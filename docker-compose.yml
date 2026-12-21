@@ -1,0 +1,12 @@
+services:
+  khoai_logic_api:
+    build: .
+    image: khoai-logic-api:local
+    env_file: .env
+    # Reach the runner published on the Docker host from this container.
+    environment:
+      RUNNER_BASE_URL: http://host.docker.internal:5000
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "8000:8000"
