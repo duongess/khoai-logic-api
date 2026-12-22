@@ -85,10 +85,21 @@ def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallba
     first_completion = job.completed_at is None
     job.status = callback.status
     job.verdict = callback.verdict
-    job.sub_claims = [item.model_dump(mode="json") for item in callback.sub_claims] if callback.sub_claims is not None else None
-    job.evidence = {key: item.model_dump(mode="json", exclude_none=True) for key, item in callback.evidence.items()} if callback.evidence is not None else None
-    job.lean_files = [item.model_dump(mode="json") for item in callback.lean_files] if callback.lean_files is not None else None
-    job.result = callback.result.model_dump(mode="json") if callback.result is not None else None
+    if callback.result is not None:
+        result = callback.result.model_dump(mode="json")
+        job.sub_claims = [{key: value for key, value in item.items() if key != "evidence"}
+                          for item in result["sub_claims"]]
+        job.evidence = {key: item.model_dump(mode="json", exclude_none=True)
+                        for key, item in callback.evidence.items()}
+        job.lean_files = result["lean_files"]
+        job.lean_report = result["lean_report"]
+        job.summary = result["summary"]
+        job.overall_note = result["overall_note"]
+        job.result = {key: value for key, value in result.items() if key not in
+                      ("sub_claims", "evidence", "lean_files", "lean_report", "summary", "overall_note")}
+    else:
+        job.sub_claims = job.evidence = job.lean_files = None
+        job.lean_report = job.summary = job.overall_note = job.result = None
     job.error = callback.error
     now = datetime.now(timezone.utc)
     job.updated_at = now

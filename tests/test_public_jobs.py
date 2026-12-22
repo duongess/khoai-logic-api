@@ -229,6 +229,32 @@ def test_job_detail_is_open(app_and_session) -> None:
     assert response.json()["data"]["claim"] == "A claim"
 
 
+def test_job_detail_returns_one_canonical_report(app_and_session) -> None:
+    app, session = app_and_session
+    session.job.status = "completed"
+    session.job.verdict = "complete"
+    session.job.sub_claims = [{
+            "id": "C1", "text": "A claim", "quote": "A claim", "lean_verdict": "PROVED",
+            "axioms_used": [], "explanation": "Proof compiled.",
+        }]
+    session.job.evidence = {"C1": {
+        "status": "skipped", "queries": {"supporting": "", "counter": "", "base_rate": ""},
+        "candidates": [],
+    }}
+    session.job.lean_files = [{"path": "Proof.lean", "sha256": "abc", "content": "theorem C1 : True := by trivial"}]
+    session.job.lean_report = "exit_code=0"
+    session.job.summary = "Verified."
+    session.job.overall_note = ""
+    session.job.result = {"job_id": str(JOB_ID), "status": "complete", "reason": None,
+                          "verified_at": "2026-12-21T00:00:00Z"}
+    data = send(app, "GET", f"/api/v1/jobs/{JOB_ID}").json()["data"]
+    assert data["sub_claims"][0]["id"] == "C1" and "evidence" not in data["sub_claims"][0]
+    assert data["evidence"]["C1"]["status"] == "skipped"
+    assert data["lean_files"][0]["content"] == "theorem C1 : True := by trivial"
+    assert data["summary"] == "Verified." and data["overall_note"] == ""
+    assert set(data["result"]) == {"job_id", "status", "reason", "verified_at"}
+
+
 def test_invalid_job_request_uses_error_envelope(app_and_session) -> None:
     app, _session = app_and_session
     response = send(app, "POST", "/api/v1/verify", {"claim": ""})

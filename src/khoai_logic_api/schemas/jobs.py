@@ -84,6 +84,26 @@ class RunnerResult(StrictModel):
     verified_at: datetime
 
 
+class SavedSubClaim(StrictModel):
+    """A saved sub-claim whose evidence lives in the job evidence map."""
+
+    id: str
+    text: str
+    quote: str = ""
+    lean_verdict: Literal["PROVED", "REFUTED", "GAP", "SKIPPED"]
+    axioms_used: list[str]
+    explanation: str
+
+
+class SavedResult(StrictModel):
+    """Runner metadata left after moving report fields to the job."""
+
+    job_id: UUID
+    status: Literal["complete", "partial"]
+    reason: str | None = None
+    verified_at: datetime
+
+
 class RunnerCallback(StrictModel):
     """Require terminal state and fields consistent with a typed runner result."""
 
@@ -132,10 +152,13 @@ class JobResponse(StrictModel):
     is_public: bool
     status: Literal["queued", "running", "completed", "failed", "rejected"]
     verdict: Literal["complete", "partial"] | None
-    sub_claims: list[RunnerSubClaim] | None
+    sub_claims: list[SavedSubClaim] | None
     evidence: dict[str, RunnerEvidence] | None
     lean_files: list[RunnerLeanFile] | None
-    result: RunnerResult | None
+    lean_report: str | None
+    summary: str | None
+    overall_note: str | None
+    result: SavedResult | None
     error: str | None
     created_at: datetime
     updated_at: datetime

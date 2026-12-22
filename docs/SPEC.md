@@ -8,7 +8,7 @@ When dispatch is triggered, the API sends a job to the runner demo API `POST /ve
 
 ## Configuration and deployment
 
-Python 3.12, FastAPI, SQLAlchemy, psycopg3, and httpx are the runtime stack. `DATABASE_URL` is a Supabase PostgreSQL connection string; SQLAlchemy selects the psycopg3 driver. Apply `migrations/001_init.sql`, `migrations/002_email_rejection.sql`, and `migrations/003_job_votes.sql` in that order before accepting jobs. The application does not create tables at startup. `RUNNER_BASE_URL` points to the runner's HTTP origin, and `RUNNER_TIMEOUT_SECONDS` controls its request timeout. The default of 3000 seconds permits the current long-running runner workflow; connect timeout is at most 10 seconds. Set the same nonempty `RUNNER_API_KEY` in both services for outgoing runner dispatch and incoming callback authentication. `REQUIRE_RUNNER_APPROVAL` is a boolean that defaults to `true`: jobs remain queued until an operator calls the runner directly. Set it to `false` to retain automatic dispatch after submission. `APP_ENV` and `PORT` are process settings. `CLIENT_API_KEY` is currently unused; client job routes are open regardless of its value. `/api/v1/health` remains public and reports process liveness only.
+Python 3.12, FastAPI, SQLAlchemy, psycopg3, and httpx are the runtime stack. `DATABASE_URL` is a Supabase PostgreSQL connection string; SQLAlchemy selects the psycopg3 driver. Apply `migrations/001_init.sql`, `migrations/002_email_rejection.sql`, `migrations/003_job_votes.sql`, and `migrations/004_canonical_result.sql` in that order before accepting jobs. Migration 004 moves report fields into top-level columns and removes their nested copies while preserving existing rows. The application does not create tables at startup. `RUNNER_BASE_URL` points to the runner's HTTP origin, and `RUNNER_TIMEOUT_SECONDS` controls its request timeout. The default of 3000 seconds permits the current long-running runner workflow; connect timeout is at most 10 seconds. Set the same nonempty `RUNNER_API_KEY` in both services for outgoing runner dispatch and incoming callback authentication. `REQUIRE_RUNNER_APPROVAL` is a boolean that defaults to `true`: jobs remain queued until an operator calls the runner directly. Set it to `false` to retain automatic dispatch after submission. `APP_ENV` and `PORT` are process settings. `CLIENT_API_KEY` is currently unused; client job routes are open regardless of its value. `/api/v1/health` remains public and reports process liveness only.
 
 The scaffold dispatches one in-process FastAPI background task after each successful insert when `REQUIRE_RUNNER_APPROVAL=false`. It is suitable for a single development process. A process crash can leave a job `queued` or `running`, and tasks are not retried automatically. A production deployment needs a durable worker or queue and restart recovery before relying on this service for guaranteed delivery.
 
@@ -26,10 +26,11 @@ The scaffold dispatches one in-process FastAPI background task after each succes
 | `is_public` | boolean | Forwarded runner visibility flag |
 | `status` | varchar(20) | `queued`, `running`, `completed`, `failed`, or `rejected` |
 | `verdict` | varchar(20), nullable | Runner completion classification: `complete` or `partial` |
-| `sub_claims` | jsonb, nullable | Validated runner sub-claim array |
-| `evidence` | jsonb, nullable | Evidence map keyed by sub-claim ID |
+| `sub_claims` | jsonb, nullable | Validated runner sub-claims without embedded evidence |
+| `evidence` | jsonb, nullable | Sole evidence map, keyed by sub-claim ID |
 | `lean_files` | jsonb, nullable | Runner-returned Lean artifacts; stored only, never executed here |
-| `result` | jsonb, nullable | Full validated runner response for clients |
+| `lean_report`, `summary`, `overall_note` | text, nullable | Runner report text |
+| `result` | jsonb, nullable | Runner metadata only: job ID, status, reason, and verification time |
 | `error` | text, nullable | Safe failure summary without credentials or raw upstream body |
 | `created_at`, `updated_at` | timestamptz | Insert and most recent application update |
 | `started_at`, `completed_at` | timestamptz, nullable | Runner dispatch and terminal-state times |
@@ -86,6 +87,9 @@ The create route's `data` also includes `job_id`, equal to `id`. A terminal job 
   "sub_claims": null,
   "evidence": null,
   "lean_files": null,
+  "lean_report": null,
+  "summary": null,
+  "overall_note": null,
   "result": null,
   "error": null,
   "created_at": "2026-12-21T00:00:00Z",
@@ -95,7 +99,7 @@ The create route's `data` also includes `job_id`, equal to `id`. A terminal job 
 }
 ```
 
-The runner result follows its `VerificationOutput` JSON contract. Each new sub-claim includes `id`, affirmative `text`, an exact source `quote`, `lean_verdict`, `axioms_used`, `evidence`, and `explanation`. The API also accepts older results without `quote` as an empty legacy value. `lean_verdict` may be `PROVED`, `REFUTED`, `GAP`, or `SKIPPED`; it concerns formal inference logic only. `SKIPPED` means no Lean theorem applies. Evidence includes an independent empirical `status`, three query strings, and candidate records. Lean `REFUTED` does not refute an empirical fact. Lean files include `path`, `sha256`, and `content`. The API stores these as data and returns them without interpreting Lean proofs.
+A saved job stores `sub_claims`, `evidence`, `lean_files`, `lean_report`, `summary`, and `overall_note` at the top level only. Each sub-claim references its evidence through its `id`; `result` contains only runner metadata. The incoming runner result follows its `VerificationOutput` JSON contract. Each incoming sub-claim includes `id`, affirmative `text`, an exact source `quote`, `lean_verdict`, `axioms_used`, `evidence`, and `explanation`; the saved job moves that evidence to the top-level map. The API also accepts older results without `quote` as an empty legacy value. `lean_verdict` may be `PROVED`, `REFUTED`, `GAP`, or `SKIPPED`; it concerns formal inference logic only. `SKIPPED` means no Lean theorem applies. Evidence includes an independent empirical `status`, three query strings, and candidate records. Lean `REFUTED` does not refute an empirical fact. Lean files include `path`, `sha256`, and `content`. The API stores these as data and returns them without interpreting Lean proofs.
 
 ### `POST /api/v1/internal/jobs/{job_id}/start`
 

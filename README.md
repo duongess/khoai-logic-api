@@ -22,6 +22,7 @@ set +a
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/001_init.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/002_email_rejection.sql
 psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/003_job_votes.sql
+psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -f migrations/004_canonical_result.sql
 uvicorn khoai_logic_api.main:app --host 0.0.0.0 --port "${PORT:-8000}"
 ```
 

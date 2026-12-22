@@ -87,8 +87,13 @@ def test_valid_key_updates_job() -> None:
                                "messages": "Request completed successfully.", "data": {"status": "ok"}}
     assert session.commits == 1
     assert job.status == "completed" and job.verdict == "complete"
-    assert job.result["sub_claims"][0]["id"] == "C1"
+    assert job.sub_claims[0]["id"] == "C1" and "evidence" not in job.sub_claims[0]
     assert job.evidence["C1"]["status"] == "skipped"
+    assert job.lean_files[0]["content"] == "theorem C1 : True := by trivial"
+    assert job.lean_report == "exit_code=0" and job.summary == "Verified."
+    assert job.overall_note == ""
+    assert not any(field in job.result for field in
+                   ("sub_claims", "evidence", "lean_files", "lean_report", "summary", "overall_note"))
     assert job.completed_at == job.updated_at
     assert job.started_at == started
     assert job.completed_at <= datetime.now(timezone.utc)
@@ -102,8 +107,8 @@ def test_callback_accepts_quote_and_skipped_lean_verdict() -> None:
     body["result"]["sub_claims"] = body["sub_claims"]
     response = send(MemorySession(job), body)
     assert response.status_code == 200
-    assert job.result["sub_claims"][0]["quote"] == "Is this true?"
-    assert job.result["sub_claims"][0]["lean_verdict"] == "SKIPPED"
+    assert job.sub_claims[0]["quote"] == "Is this true?"
+    assert job.sub_claims[0]["lean_verdict"] == "SKIPPED"
 
 
 @pytest.mark.parametrize("key", [None, "wrong-key"])
@@ -133,7 +138,7 @@ def test_callback_replaces_terminal_data_without_replacing_first_timestamps(stat
     assert send(session, payload()).status_code == 200
     assert session.commits == 1
     assert job.status == "completed" and job.verdict == "complete"
-    assert job.result["summary"] == "Verified." and job.error is None
+    assert job.summary == "Verified." and job.error is None
     assert job.started_at == started and job.completed_at == first
     assert job.updated_at > first
 
@@ -159,15 +164,15 @@ def test_failed_callback_stores_safe_error() -> None:
 
 def test_failed_replay_clears_previous_result() -> None:
     first = datetime(2026, 1, 1, tzinfo=timezone.utc)
-    job = SimpleNamespace(status="completed", verdict="complete", sub_claims=[{"id": "C1"}],
-                          evidence={"C1": {}}, lean_files=[{"path": "Proof.lean"}],
+    job = SimpleNamespace(status="completed", verdict="complete",
                           result={"saved": True}, error=None, started_at=first,
                           completed_at=first, updated_at=first)
     session = MemorySession(job)
     assert send(session, {"status": "failed", "error": "Replay failed"}).status_code == 200
     assert session.commits == 1 and job.status == "failed"
     assert all(getattr(job, field) is None for field in
-               ("verdict", "sub_claims", "evidence", "lean_files", "result"))
+               ("verdict", "sub_claims", "evidence", "lean_files", "lean_report",
+                "summary", "overall_note", "result"))
     assert job.error == "Replay failed"
     assert job.started_at == job.completed_at == first and job.updated_at > first
 
