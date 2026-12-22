@@ -57,7 +57,8 @@ class RunnerEvidence(StrictModel):
 class RunnerSubClaim(StrictModel):
     id: str
     text: str
-    lean_verdict: Literal["PROVED", "REFUTED", "GAP"]
+    quote: str = ""
+    lean_verdict: Literal["PROVED", "REFUTED", "GAP", "SKIPPED"]
     axioms_used: list[str]
     evidence: RunnerEvidence
     explanation: str

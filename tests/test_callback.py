@@ -94,6 +94,18 @@ def test_valid_key_updates_job() -> None:
     assert job.completed_at <= datetime.now(timezone.utc)
 
 
+def test_callback_accepts_quote_and_skipped_lean_verdict() -> None:
+    job = SimpleNamespace(status="running", started_at=None, completed_at=None, updated_at=None)
+    body = payload()
+    body["sub_claims"][0]["quote"] = body["sub_claims"][0]["text"]
+    body["sub_claims"][0]["lean_verdict"] = "SKIPPED"
+    body["result"]["sub_claims"] = body["sub_claims"]
+    response = send(MemorySession(job), body)
+    assert response.status_code == 200
+    assert job.result["sub_claims"][0]["quote"] == "Is this true?"
+    assert job.result["sub_claims"][0]["lean_verdict"] == "SKIPPED"
+
+
 @pytest.mark.parametrize("key", [None, "wrong-key"])
 def test_invalid_key_is_rejected(key: str | None, caplog) -> None:
     session = MemorySession(SimpleNamespace(status="running"))

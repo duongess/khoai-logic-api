@@ -89,7 +89,7 @@ The create route's `data` also includes `job_id`, equal to `id`. A terminal job 
 }
 ```
 
-The runner result follows its `VerificationOutput` JSON contract. Each sub-claim includes `id`, `text`, `lean_verdict`, `axioms_used`, `evidence`, and `explanation`. Evidence includes `status`, three query strings, and candidate records. Lean files include `path`, `sha256`, and `content`. The API stores these as data and returns them without interpreting Lean proofs.
+The runner result follows its `VerificationOutput` JSON contract. Each new sub-claim includes `id`, affirmative `text`, an exact source `quote`, `lean_verdict`, `axioms_used`, `evidence`, and `explanation`. The API also accepts older results without `quote` as an empty legacy value. `lean_verdict` may be `PROVED`, `REFUTED`, `GAP`, or `SKIPPED`; it concerns formal inference logic only. `SKIPPED` means no Lean theorem applies. Evidence includes an independent empirical `status`, three query strings, and candidate records. Lean `REFUTED` does not refute an empirical fact. Lean files include `path`, `sha256`, and `content`. The API stores these as data and returns them without interpreting Lean proofs.
 
 ### `POST /api/v1/internal/jobs/{job_id}/start`
 
