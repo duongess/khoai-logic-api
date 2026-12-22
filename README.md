@@ -59,7 +59,7 @@ intended for a single development instance; a durable worker should replace that
 mechanism before production use. See [docs/SPEC.md](docs/SPEC.md) for contracts
 and failure behavior.
 
-Add `"email":"person@example.com"` to the verification request to receive a terminal notification. Email is optional; set `EMAIL_ENABLED=true` and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, and any required `SMTP_USER` and `SMTP_PASSWORD` to send it. SMTP delivery failures do not change the job result. To reject a queued job, call the runner's authenticated `POST /reject` with its `job_id` and an optional `reason`.
+Add `"email":"person@example.com"` to the verification request to receive three possible notifications: a submission confirmation after the job is saved, a completed report notice, or a rejection notice. Failed jobs do not send an email. All three messages use formal Vietnamese and link to `/jobs/{id}`. Email is optional; set `EMAIL_ENABLED=true` and configure `SMTP_HOST`, `SMTP_PORT`, `SMTP_FROM`, and any required `SMTP_USER` and `SMTP_PASSWORD`. Set `WEB_BASE_URL` to the public web origin in the API environment; without a valid HTTP(S) origin, notification emails are skipped. Submission email runs in the background, and SMTP failures do not change the `202` response or saved job. To reject a queued job, call the runner's authenticated `POST /reject` with its `job_id` and an optional `reason`.
 
 ## Docker
 

@@ -233,6 +233,17 @@ def test_callback_notifies_once_after_commit() -> None:
     notify.assert_called_once_with(job)
 
 
+def test_failed_callback_does_not_send_email() -> None:
+    job = SimpleNamespace(id=JOB_ID, email="person@example.com", status="queued",
+                          completed_at=None, updated_at=None)
+    session = MemorySession(job)
+    with patch("khoai_logic_api.services.job_service.notify_job") as notify:
+        assert send(session, {"status": "failed", "error": "Runner verification failed"}).status_code == 200
+    assert session.commits == 1
+    assert job.status == "failed"
+    notify.assert_not_called()
+
+
 def test_reject_requires_key_and_saves_reason_once() -> None:
     job = SimpleNamespace(id=JOB_ID, email="person@example.com", status="queued",
                           completed_at=None, updated_at=None)

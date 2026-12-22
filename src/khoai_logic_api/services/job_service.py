@@ -106,7 +106,7 @@ def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallba
     if first_completion:
         job.completed_at = now
     session.commit()
-    if first_completion:
+    if first_completion and job.status == "completed":
         notify_job(job)
     return True
 

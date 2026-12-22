@@ -12,6 +12,7 @@ from khoai_logic_api.db.models import VerificationJob
 from khoai_logic_api.db.session import get_session
 from khoai_logic_api.schemas.jobs import (JobDetailResponse, JobListItem, JobResponse,
                                           VerifyRequest, VerifyResponse, VoteRequest, VoteResponse)
+from khoai_logic_api.services.email_sender import is_valid_email, notify_submission
 from khoai_logic_api.services.job_service import create_job, dispatch_job, list_jobs
 from khoai_logic_api.services.vote_service import set_vote, vote_summary
 
@@ -29,6 +30,8 @@ def verify(request: VerifyRequest, background_tasks: BackgroundTasks, response: 
         session.rollback()
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
     response.headers["Location"] = f"/api/v1/jobs/{job.id}"
+    if is_valid_email(job.email):
+        background_tasks.add_task(notify_submission, job.id, job.email, job.claim)
     # Manual approval leaves the committed row queued for a direct runner request.
     if not get_settings().require_runner_approval:
         background_tasks.add_task(dispatch_job, job.id)

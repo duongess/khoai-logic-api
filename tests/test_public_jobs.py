@@ -124,6 +124,36 @@ def test_verify_persists_optional_email(app_and_session, email: str | None) -> N
     assert "email" not in response.json()["data"]
 
 
+def test_verify_schedules_confirmation_only_after_commit(app_and_session, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, session = app_and_session
+    calls = []
+    monkeypatch.setattr(jobs, "notify_submission", lambda job_id, email, claim:
+                        calls.append((session.commits, job_id, email, claim)))
+    response = send(app, "POST", "/api/v1/verify", {"claim": "A claim", "email": "person@example.com"})
+    assert response.status_code == 202
+    assert calls == [(1, JOB_ID, "person@example.com", "A claim")]
+
+
+def test_verify_skips_confirmation_for_invalid_email(app_and_session, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, _session = app_and_session
+    with patch.object(jobs, "notify_submission") as notify:
+        response = send(app, "POST", "/api/v1/verify", {"claim": "A claim", "email": "invalid-address"})
+    assert response.status_code == 202
+    notify.assert_not_called()
+
+
+def test_verify_succeeds_when_submission_delivery_fails(app_and_session, monkeypatch: pytest.MonkeyPatch) -> None:
+    app, session = app_and_session
+    monkeypatch.setenv("EMAIL_ENABLED", "true")
+    monkeypatch.setenv("SMTP_HOST", "smtp.example.com")
+    monkeypatch.setenv("SMTP_FROM", "sender@example.com")
+    get_settings.cache_clear()
+    with patch("khoai_logic_api.services.email_sender.smtplib.SMTP", side_effect=OSError("offline")):
+        response = send(app, "POST", "/api/v1/verify", {"claim": "A claim", "email": "person@example.com"})
+    assert response.status_code == 202
+    assert session.commits == 1
+
+
 def test_claim_route_is_removed(app_and_session) -> None:
     app, session = app_and_session
     response = send(app, "POST", "/api/v1/internal/jobs/claim", headers={"X-API-Key": "runner-key"})
