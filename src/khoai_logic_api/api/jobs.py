@@ -10,8 +10,10 @@ from sqlalchemy.orm import Session
 from khoai_logic_api.config import get_settings
 from khoai_logic_api.db.models import VerificationJob
 from khoai_logic_api.db.session import get_session
-from khoai_logic_api.schemas.jobs import JobListItem, JobResponse, VerifyRequest, VerifyResponse
+from khoai_logic_api.schemas.jobs import (JobDetailResponse, JobListItem, JobResponse,
+                                          VerifyRequest, VerifyResponse, VoteRequest, VoteResponse)
 from khoai_logic_api.services.job_service import create_job, dispatch_job, list_jobs
+from khoai_logic_api.services.vote_service import set_vote, vote_summary
 
 # Client job routes are open; internal callbacks use a separate authenticated router.
 router = APIRouter(prefix="/api/v1")
@@ -45,14 +47,34 @@ def jobs(limit: int = Query(default=20, ge=1, le=100), offset: int = Query(defau
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
 
 
-@router.get("/jobs/{job_id}", response_model=JobResponse)
-def job_detail(job_id: UUID, session: Session = Depends(get_session)) -> VerificationJob:
+@router.get("/jobs/{job_id}", response_model=JobDetailResponse)
+def job_detail(job_id: UUID, voter_id: str | None = Query(default=None, min_length=1, max_length=128),
+               session: Session = Depends(get_session)) -> JobDetailResponse:
     """Return one saved job or a stable 404."""
 
     try:
         job = session.get(VerificationJob, job_id)
+        if job is None:
+            raise HTTPException(status_code=404, detail="Job not found")
+        normalized_voter_id = (voter_id.strip() or None) if voter_id is not None else None
+        agree_count, disagree_count, my_vote = vote_summary(session, job_id, normalized_voter_id)
     except SQLAlchemyError as exc:
         raise HTTPException(status_code=503, detail="Database unavailable") from exc
-    if job is None:
+    return JobDetailResponse.model_validate({
+        **JobResponse.model_validate(job).model_dump(),
+        "agree_count": agree_count, "disagree_count": disagree_count, "my_vote": my_vote,
+    })
+
+
+@router.post("/jobs/{job_id}/vote", response_model=VoteResponse)
+def vote_on_job(job_id: UUID, request: VoteRequest, session: Session = Depends(get_session)) -> VoteResponse:
+    """Create, switch, or remove an anonymous vote without login."""
+
+    try:
+        result = set_vote(session, job_id, request)
+    except SQLAlchemyError as exc:
+        session.rollback()
+        raise HTTPException(status_code=503, detail="Database unavailable") from exc
+    if result is None:
         raise HTTPException(status_code=404, detail="Job not found")
-    return job
+    return result

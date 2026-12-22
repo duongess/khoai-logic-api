@@ -65,6 +65,7 @@ def app_and_session(monkeypatch: pytest.MonkeyPatch):
     app.dependency_overrides[get_session] = lambda: session
     # Record scheduled work without making a runner HTTP request.
     monkeypatch.setattr(jobs, "dispatch_job", lambda job_id: session.dispatches.append(job_id))
+    monkeypatch.setattr(jobs, "vote_summary", lambda _session, _job_id, _voter_id=None: (0, 0, None))
 
     # Run the synchronous handlers inline with this in-memory test session.
     async def run_inline(func, *args, **_kwargs):

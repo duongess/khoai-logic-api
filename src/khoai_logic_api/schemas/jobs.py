@@ -157,6 +157,39 @@ class JobListItem(StrictModel):
     status: Literal["queued", "running", "completed", "failed", "rejected"]
 
 
+class VoteRequest(StrictModel):
+    """Anonymous voter identity and desired current vote."""
+
+    voter_id: str = Field(min_length=1, max_length=128)
+    vote: Literal["agree", "disagree"] | None
+    reason: str | None = Field(default=None, max_length=500)
+
+    @field_validator("voter_id")
+    @classmethod
+    def nonblank_voter_id(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("voter_id must not be blank")
+        return value
+
+
+class VoteResponse(StrictModel):
+    """Current vote totals and the caller's own vote."""
+
+    job_id: UUID
+    agree_count: int
+    disagree_count: int
+    my_vote: Literal["agree", "disagree"] | None
+
+
+class JobDetailResponse(JobResponse):
+    """The saved job plus vote totals and optional voter state."""
+
+    agree_count: int
+    disagree_count: int
+    my_vote: Literal["agree", "disagree"] | None
+
+
 class VerifyResponse(JobResponse):
     """Expose the saved job ID for a direct runner request."""
 
