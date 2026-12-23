@@ -257,6 +257,8 @@ def test_job_detail_is_open(app_and_session) -> None:
     assert response.status_code == 200
     assert response.json()["data"]["id"] == str(JOB_ID)
     assert response.json()["data"]["claim"] == "A claim"
+    assert response.json()["data"]["definitions_and_criteria"] is None
+    assert response.json()["data"]["comparison_cases"] is None
 
 
 def test_job_detail_returns_one_canonical_report(app_and_session) -> None:
@@ -275,6 +277,9 @@ def test_job_detail_returns_one_canonical_report(app_and_session) -> None:
     session.job.lean_report = "exit_code=0"
     session.job.summary = "Verified."
     session.job.overall_note = ""
+    session.job.definitions_and_criteria = [{"term": "tyrant", "criteria": ["Abuse of power"],
+                                             "sources": ["https://source.example/criteria"]}]
+    session.job.comparison_cases = {"positive": [], "negative": []}
     session.job.result = {"job_id": str(JOB_ID), "status": "complete", "reason": None,
                           "verified_at": "2026-12-21T00:00:00Z"}
     data = send(app, "GET", f"/api/v1/jobs/{JOB_ID}").json()["data"]
@@ -282,6 +287,8 @@ def test_job_detail_returns_one_canonical_report(app_and_session) -> None:
     assert data["evidence"]["C1"]["status"] == "skipped"
     assert data["lean_files"][0]["content"] == "theorem C1 : True := by trivial"
     assert data["summary"] == "Verified." and data["overall_note"] == ""
+    assert data["definitions_and_criteria"] == session.job.definitions_and_criteria
+    assert data["comparison_cases"] == session.job.comparison_cases
     assert set(data["result"]) == {"job_id", "status", "reason", "verified_at"}
 
 

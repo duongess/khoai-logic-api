@@ -99,6 +99,35 @@ def test_valid_key_updates_job() -> None:
     assert job.completed_at <= datetime.now(timezone.utc)
 
 
+def test_callback_saves_level_two_fields_once_at_top_level() -> None:
+    body = payload()
+    definitions = [{"term": "tyrant", "criteria": ["Absolute power"],
+                    "sources": ["https://source.example/definition"]}]
+    comparisons = {"positive": [{"entity": "A", "reason": "Met the criteria",
+                                 "url": "https://source.example/a"}],
+                   "negative": [{"entity": "B", "reason": "Did not meet the criteria",
+                                 "url": "https://source.example/b"}]}
+    body["result"]["definitions_and_criteria"] = definitions
+    body["result"]["comparison_cases"] = comparisons
+    body["definitions_and_criteria"] = definitions
+    body["comparison_cases"] = comparisons
+    job = SimpleNamespace(status="running", started_at=None, completed_at=None, updated_at=None)
+    assert send(MemorySession(job), body).status_code == 200
+    assert job.definitions_and_criteria == definitions
+    assert job.comparison_cases == comparisons
+    assert "definitions_and_criteria" not in job.result
+    assert "comparison_cases" not in job.result
+
+
+def test_callback_rejects_mismatched_level_two_fields() -> None:
+    body = payload()
+    body["result"]["definitions_and_criteria"] = [{"term": "tyrant", "criteria": ["A"], "sources": []}]
+    body["definitions_and_criteria"] = [{"term": "tyrant", "criteria": ["B"], "sources": []}]
+    session = MemorySession(SimpleNamespace(status="running", completed_at=None, updated_at=None))
+    assert send(session, body).status_code == 422
+    assert session.commits == 0
+
+
 def test_callback_accepts_quote_and_skipped_lean_verdict() -> None:
     job = SimpleNamespace(status="running", started_at=None, completed_at=None, updated_at=None)
     body = payload()

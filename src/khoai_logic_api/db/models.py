@@ -31,6 +31,8 @@ class VerificationJob(Base):
     lean_report: Mapped[str | None] = mapped_column(Text)
     summary: Mapped[str | None] = mapped_column(Text)
     overall_note: Mapped[str | None] = mapped_column(Text)
+    definitions_and_criteria: Mapped[list | None] = mapped_column(JSONB)
+    comparison_cases: Mapped[dict | None] = mapped_column(JSONB)
     result: Mapped[dict | None] = mapped_column(JSONB)
     error: Mapped[str | None] = mapped_column(Text)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, server_default=func.now())

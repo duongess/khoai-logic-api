@@ -70,6 +70,23 @@ class RunnerLeanFile(StrictModel):
     content: str
 
 
+class DefinitionAndCriteria(StrictModel):
+    term: str
+    criteria: list[str]
+    sources: list[str]
+
+
+class ComparisonCase(StrictModel):
+    entity: str
+    reason: str
+    url: str
+
+
+class ComparisonCases(StrictModel):
+    positive: list[ComparisonCase]
+    negative: list[ComparisonCase]
+
+
 class RunnerResult(StrictModel):
     """Validate the runner demo API's VerificationOutput JSON."""
 
@@ -81,6 +98,8 @@ class RunnerResult(StrictModel):
     lean_report: str
     summary: str
     overall_note: str
+    definitions_and_criteria: list[DefinitionAndCriteria] | None = None
+    comparison_cases: ComparisonCases | None = None
     verified_at: datetime
 
 
@@ -112,6 +131,8 @@ class RunnerCallback(StrictModel):
     sub_claims: list[RunnerSubClaim] | None = None
     evidence: dict[str, RunnerEvidence] | None = None
     lean_files: list[RunnerLeanFile] | None = None
+    definitions_and_criteria: list[DefinitionAndCriteria] | None = None
+    comparison_cases: ComparisonCases | None = None
     result: RunnerResult | None = None
     error: str | None = Field(default=None, max_length=2000)
 
@@ -124,13 +145,19 @@ class RunnerCallback(StrictModel):
         if self.status == "failed" and not self.error:
             raise ValueError("failed callback requires an error")
         if self.result is None:
-            if any(value is not None for value in (self.verdict, self.sub_claims, self.evidence, self.lean_files)):
+            if any(value is not None for value in (self.verdict, self.sub_claims, self.evidence, self.lean_files,
+                                                   self.definitions_and_criteria, self.comparison_cases)):
                 raise ValueError("result fields require a typed result")
             return self
         expected_evidence = {item.id: item.evidence for item in self.result.sub_claims}
         if (self.verdict != self.result.status or self.sub_claims != self.result.sub_claims
                 or self.evidence != expected_evidence or self.lean_files != self.result.lean_files):
             raise ValueError("callback fields must match the typed result")
+        if (self.definitions_and_criteria is not None and
+                self.definitions_and_criteria != self.result.definitions_and_criteria):
+            raise ValueError("callback definitions must match the typed result")
+        if self.comparison_cases is not None and self.comparison_cases != self.result.comparison_cases:
+            raise ValueError("callback comparison cases must match the typed result")
         return self
 
 
@@ -158,6 +185,8 @@ class JobResponse(StrictModel):
     lean_report: str | None
     summary: str | None
     overall_note: str | None
+    definitions_and_criteria: list[DefinitionAndCriteria] | None = None
+    comparison_cases: ComparisonCases | None = None
     result: SavedResult | None
     error: str | None
     created_at: datetime

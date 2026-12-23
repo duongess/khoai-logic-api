@@ -95,11 +95,15 @@ def apply_runner_callback(session: Session, job_id: UUID, callback: RunnerCallba
         job.lean_report = result["lean_report"]
         job.summary = result["summary"]
         job.overall_note = result["overall_note"]
+        job.definitions_and_criteria = result["definitions_and_criteria"]
+        job.comparison_cases = result["comparison_cases"]
         job.result = {key: value for key, value in result.items() if key not in
-                      ("sub_claims", "evidence", "lean_files", "lean_report", "summary", "overall_note")}
+                      ("sub_claims", "evidence", "lean_files", "lean_report", "summary", "overall_note",
+                       "definitions_and_criteria", "comparison_cases")}
     else:
         job.sub_claims = job.evidence = job.lean_files = None
         job.lean_report = job.summary = job.overall_note = job.result = None
+        job.definitions_and_criteria = job.comparison_cases = None
     job.error = callback.error
     now = datetime.now(timezone.utc)
     job.updated_at = now
